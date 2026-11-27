@@ -28,7 +28,7 @@ function notice() {
 
 function renderLogin() {
   app.innerHTML = `
-    <div class="top"><div><p class="eyebrow">Portal del vecino</p><h1>Entrá a tu unidad</h1><p>Pedile a la administración un código de acceso. Vence a los 15 minutos y se usa una sola vez.</p></div></div>
+    <div class="top"><div><p class="eyebrow">Portal del vecino</p><h1>Entrá a tu unidad</h1><p>Entrá con tu PIN. La primera vez, o si lo olvidaste, usá el código de alta que te dio la administración.</p></div></div>
     ${notice()}
     <form class="card" id="login">
       <label>Código de unidad<input name="unitId" inputmode="numeric" placeholder="3001" required></label>
