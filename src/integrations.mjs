@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { audit, now } from './store.mjs';
-import { createClaim, localSlots, queue } from './domain.mjs';
+import { createClaim, importPayments, localSlots, queue } from './domain.mjs';
 import { identityFor, reply } from './assistant.mjs';
 import { invoicePDF } from './pdf.mjs';
 import { money } from './money.mjs';
@@ -121,7 +121,7 @@ export async function dispatch(store,itemId) {
       const s=store.read(); const a=s.approvals.find(x=>x.id===item.payload.approvalId); const p=s.providers.find(x=>x.id===item.payload.providerId);
       if(a?.status!=='approved' || !p?.consent) throw new Error('Se requiere autorización aprobada y consentimiento del proveedor');
     }
-    const status=integrationStatus(); const required={trello:'trello',calendar:'calendar',invoice_email:'gmail',provider_contact:'whatsapp',whatsapp_reply:'whatsapp'}[item.type];
+    const status=integrationStatus(); const required={trello:'trello',calendar:'calendar',invoice_email:'gmail',provider_contact:'whatsapp',whatsapp_reply:'whatsapp',payment_reminder:'whatsapp'}[item.type];
     if(!required || !status[required]) throw new Error('La integración no está configurada');
     store.mutate(s=>{const o=s.outbox.find(x=>x.id===itemId);o.status='sending';o.attempts++;});
     let result;
@@ -173,6 +173,55 @@ export async function pollGmail(store) {
   } while(pageToken && pages<5);
   return {imported,unidentified,hasMore:!!pageToken,note:pageToken?'Hay más correos; la próxima importación continuará desde la página guardada.':''};
 }
+// The statement arrives as CSV text in the mail body. The same importer used by
+// the panel processes it, so dedupe and suggestions behave identically.
+export function extractStatementCsv(text) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  const header = lines.findIndex(line => /(^|;|,)\s*id\s*(;|,)/i.test(line) && /fecha/i.test(line) && /importe/i.test(line));
+  if (header < 0) return null;
+  const rows = lines.slice(header).filter(line => line.trim());
+  if (rows.length < 2) return null;
+  return rows.join('\n').slice(0, 2_000_000);
+}
+
+export async function pollStatements(store) {
+  if (process.env.INTEGRATIONS_MODE !== 'live') throw new Error('La importación real de Gmail requiere INTEGRATIONS_MODE=live');
+  const buildingId = process.env.GMAIL_STATEMENT_BUILDING_ID;
+  if (!buildingId) throw new Error('Configurá GMAIL_STATEMENT_BUILDING_ID con el consorcio del extracto');
+  if (!store.read().buildings.some(b => b.id === buildingId)) throw new Error('GMAIL_STATEMENT_BUILDING_ID no corresponde a un consorcio existente');
+  const query = process.env.GMAIL_STATEMENT_QUERY || 'label:extractos newer_than:7d';
+  const cursor = store.read().settings.statementCursor;
+  let pageToken = cursor?.query === query ? cursor.pageToken : undefined;
+  const result = { imported: 0, duplicates: 0, ignored: 0, errors: [], pages: 0 };
+  do {
+    const list = await jsonFetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=25&q=${encodeURIComponent(query)}${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`, { headers: await googleHeaders() });
+    for (const message of list.messages || []) {
+      if (store.read().statementImports.some(item => item.sourceId === message.id)) continue;
+      const data = await jsonFetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${message.id}?format=full`, { headers: await googleHeaders() });
+      try {
+        const csv = extractStatementCsv(bodyText(data.payload) || data.snippet || '');
+        if (!csv) throw new Error('El correo no contiene un CSV con las columnas id, fecha e importe');
+        const summary = store.mutate(s => {
+          const actor = s.staff.find(person => person.active && person.role === 'accountant')?.id || s.staff.find(person => person.active && person.role === 'admin')?.id;
+          if (!actor) throw new Error('No hay un usuario de contaduría activo para imputar el extracto');
+          return importPayments(s, { buildingId, csv }, actor);
+        });
+        result.imported += summary.imported;
+        result.duplicates += summary.duplicates;
+        result.ignored += summary.ignored;
+        store.mutate(s => s.statementImports.push({ id: message.id, sourceId: message.id, imported: summary.imported, duplicates: summary.duplicates, ignored: summary.ignored, error: null, at: now() }));
+      } catch (e) {
+        result.errors.push({ sourceId: message.id, reason: e.message });
+        store.mutate(s => { s.statementImports.push({ id: message.id, sourceId: message.id, imported: 0, duplicates: 0, ignored: 0, error: e.message, at: now() }); audit(s, 'Extracto no importado', `${message.id} · ${e.message}`, 'gmail:extracto'); });
+      }
+    }
+    pageToken = list.nextPageToken;
+    result.pages++;
+    store.mutate(s => { s.settings.statementCursor = { query, pageToken: pageToken || null }; });
+  } while (pageToken && result.pages < 5);
+  return { ...result, hasMore: !!pageToken, note: pageToken ? 'Hay más correos; la próxima importación continúa desde la página guardada.' : '' };
+}
+
 export function ingestWhatsapp(store, payload) {
   const outcomes=[];
   store.mutate(s=>{for(const entry of payload.entry || []) for(const change of entry.changes || []) {

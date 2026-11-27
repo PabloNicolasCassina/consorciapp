@@ -207,3 +207,18 @@ modo demo (spec S6). Códigos y sesiones no viajan en el estado ni en el respald
 
 Verificación: 59 pruebas, `check`, `typecheck` y `verify` con HTTP y navegador
 (incluida la vista móvil del portal) pasaron.
+
+## P1.2: cobranza activa y extractos por correo (27 de noviembre de 2026)
+
+Rama `p1-cobranza`. "Preparar recordatorios" en Conciliación arma un mensaje por
+unidad con saldo registrado positivo (período, saldo, vencimientos, alias). Queda en
+la bandeja de salida, se copia desde ahí y no se duplica en el día. No toca la cuenta
+corriente: solo informa lo registrado.
+
+"Importar extractos de Gmail" toma el CSV del cuerpo de los correos de
+`GMAIL_STATEMENT_QUERY` y lo procesa con el importador existente, exigiendo
+`GMAIL_STATEMENT_BUILDING_ID` y `INTEGRATIONS_MODE=live`. Una planilla con una fila
+inválida se rechaza completa; los correos procesados se recuerdan en
+`statementImports`. No lee adjuntos PDF.
+
+Verificación: 85 pruebas, `check`, `typecheck` y `verify` con HTTP y navegador.

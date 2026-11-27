@@ -32,14 +32,14 @@ export function seed() {
     payments: [], expenses: [], periods: [{ id: '30:2026-08', buildingId: '30', period: '2026-08', due1: '2026-09-10', due2: '2026-09-20', cutoff: '2026-09-20', status: 'issued', totalExpenses: 40000000, identificationAdjustment: 10 }],
     invoices: ['01', '02', '03', '04'].map(code => ({ id: `FAC-202608-30${code}`, buildingId: '30', unitId: `30${code}`, period: '2026-08', due1: '2026-09-10', due2: '2026-09-20', currentCents: 10000000, previousBalanceCents: 0, identificationAdjustment: Number(code), totalCents: 10000000 + Number(code), secondCents: 10200000 + Number(code), surchargeCents: 200000, issuedAt: now(), portalToken: randomUUID() })),
     ledger: ['01', '02', '03', '04'].map(code => ({ id: id('ledger'), unitId: `30${code}`, period: '2026-08', type: 'charge', amount: 10000000 + Number(code), description: 'Expensas agosto + ajuste identificador', date: '2026-09-01', invoiceId: `FAC-202608-30${code}` })),
-    appointments: [], outbox: [], inbox: [], sessions: [], audit: [], paymentNotices: [], settings: { employeeGroupName: 'Oficina · Consorcios', groupMode: 'manual', matchMode: 'review', timezone: 'America/Argentina/Cordoba', slotMinutes: 30 }
+    appointments: [], outbox: [], inbox: [], sessions: [], audit: [], paymentNotices: [], statementImports: [], settings: { employeeGroupName: 'Oficina · Consorcios', groupMode: 'manual', matchMode: 'review', timezone: 'America/Argentina/Cordoba', slotMinutes: 30 }
   };
 }
 
 const COLLECTIONS = ['buildings', 'units', 'staff', 'providers', 'claims', 'approvals', 'payments', 'expenses', 'periods', 'invoices', 'ledger', 'appointments', 'outbox', 'inbox', 'sessions', 'audit'];
 // Collections added after the first release: older backups simply do not have
 // them, so a missing one is normalized to an empty list instead of rejected.
-const OPTIONAL_COLLECTIONS = ['paymentNotices'];
+const OPTIONAL_COLLECTIONS = ['paymentNotices', 'statementImports'];
 const ALL_COLLECTIONS = [...COLLECTIONS, ...OPTIONAL_COLLECTIONS];
 
 // Imported backups are untrusted input: the shape the domain reads must be there

@@ -159,6 +159,35 @@ Todavía falta comprobar qué identificador entrega el banco para los alias por
 unidad informados por la administración. El nombre del pagador solo no prueba
 una asociación nueva.
 
+## Cobranza y recordatorios
+
+En Conciliación, **Preparar recordatorios** arma un mensaje por unidad con saldo
+registrado positivo, con período, saldo, vencimientos y alias. El mensaje queda en
+Configuración → Bandeja de salida con el botón **Copiar mensaje**.
+
+Un recordatorio no se repite para la misma unidad y período en el mismo día, y no
+se genera para unidades sin saldo. No modifica la cuenta corriente ni los pagos:
+solo informa lo que ya está registrado. En modo demo el envío figura como simulado;
+con `WHATSAPP_TOKEN` y `INTEGRATIONS_MODE=live` puede ejecutarse o automatizarse con
+`AUTO_DISPATCH`.
+
+## Extractos por correo
+
+Con `INTEGRATIONS_MODE=live`, **Importar extractos de Gmail** busca los correos de
+`GMAIL_STATEMENT_QUERY` (por defecto `label:extractos newer_than:7d`), toma el CSV
+del cuerpo y lo procesa con el mismo importador del panel: mismas deduplicaciones,
+sugerencias por identificador y débitos omitidos.
+
+```dotenv
+GMAIL_STATEMENT_QUERY=label:extractos newer_than:7d
+GMAIL_STATEMENT_BUILDING_ID=30
+```
+
+Sin `GMAIL_STATEMENT_BUILDING_ID` la importación falla en lugar de adivinar a qué
+consorcio pertenece el extracto. Una planilla con una fila inválida se rechaza
+completa y queda registrada para revisión; los correos procesados se recuerdan para
+no repetirlos. Solo se lee texto CSV en el cuerpo: no se abren adjuntos PDF.
+
 ## Reglas contables de prueba
 
 - Importes enteros en centavos y prorrateo por restos mayores.

@@ -6,7 +6,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { openStore, audit, backupEnvelope } from './store.mjs';
 import * as domain from './domain.mjs';
 import { reply, identityFor } from './assistant.mjs';
-import { integrationStatus, dispatch, processOutbox, pollGmail, validSignature, ingestWhatsapp, processWhatsapp, availableSlots } from './integrations.mjs';
+import { integrationStatus, dispatch, processOutbox, pollGmail, pollStatements, validSignature, ingestWhatsapp, processWhatsapp, availableSlots } from './integrations.mjs';
 import { invoicePDF } from './pdf.mjs';
 import { portalState, portalClaim, portalNotice } from './portal.mjs';
 import { money, cents, dateAR, integer } from './money.mjs';
@@ -142,6 +142,8 @@ const server=http.createServer(async(req,res)=>{
       if(path==='/api/outbox/retry')return send(res,200,store.mutate(s=>{
         domain.requireStaff(s,actor,['admin']);const o=s.outbox.find(x=>x.id===input.id);if(!o || !['simulated','uncertain','blocked'].includes(o.status))throw new Error('No se puede reintentar ese envío');if(o.status==='uncertain' && input.verifiedNotSent!==true)throw new Error('Verificá primero que el servicio no haya recibido la operación');o.status='queued';delete o.error;audit(s,'Reintento preparado',o.id,actor);return o;
       }));
+      if(path==='/api/reminders')return send(res,201,store.mutate(s=>domain.prepareReminders(s,input,actor)));
+      if(path==='/api/gmail/statements'){domain.requireStaff(store.read(),actor,['admin','accountant']);return send(res,200,await pollStatements(store));}
       if(path==='/api/gmail/import'){domain.requireStaff(store.read(),actor,['admin']);return send(res,200,await pollGmail(store));}
       if(path==='/api/inbox/retry')return send(res,200,store.mutate(s=>{domain.requireStaff(s,actor,['admin']);const i=s.inbox.find(x=>x.channel==='whatsapp' && x.sourceId===input.sourceId && x.status==='failed');if(!i)throw new Error('Mensaje no disponible para reintento');i.status='queued';delete i.error;audit(s,'Procesamiento reintentado',i.sourceId,actor);return {ok:true};}));
       if(path==='/api/inbox/resolve')return send(res,200,store.mutate(s=>{

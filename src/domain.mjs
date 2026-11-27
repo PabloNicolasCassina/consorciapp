@@ -103,6 +103,36 @@ export function decideApproval(s, approvalId, decision, actor) {
   audit(s, decision === 'approve' ? 'Contacto autorizado' : 'Contacto rechazado', `${a.claimId} · ${a.scope}`, actor); return a;
 }
 
+// Collections reminders for units with a registered balance. Delivery stays
+// honest: the item is queued with the message text and only a configured
+// WhatsApp integration can send it.
+export function prepareReminders(s, input, actor) {
+  financial(s, actor);
+  const building = s.buildings.find(b => b.id === input.buildingId);
+  if (!building) throw new Error('Consorcio inválido');
+  const today = dateAR();
+  const queued = [];
+  for (const unit of s.units.filter(u => u.buildingId === building.id)) {
+    const outstanding = balance(s, unit.id);
+    if (outstanding <= 0) continue;
+    const invoice = s.invoices.filter(i => i.unitId === unit.id).sort((a, b) => b.period.localeCompare(a.period))[0];
+    const period = invoice?.period || today.slice(0, 7);
+    const key = `reminder:${unit.id}:${period}:${today}`;
+    if (s.outbox.some(o => o.key === key)) continue;
+    const lines = [
+      `Hola ${unit.owner}. Expensas ${period} · Unidad ${unit.id} · ${building.name}.`,
+      `Saldo registrado: ${money(outstanding)}.`,
+    ];
+    if (invoice) lines.push(`Primer vencimiento ${invoice.due1} · Segundo vencimiento ${invoice.due2}.`);
+    if (unit.transferAlias) lines.push(`Transferencias: ${unit.transferAlias}.`);
+    lines.push('Si ya transferiste, avisá desde el portal del vecino para que la oficina lo revise.');
+    queue(s, 'payment_reminder', { unitId: unit.id, invoiceId: invoice?.id || null, period, outstanding, to: unit.phone, text: lines.join('\n') }, key);
+    queued.push({ unitId: unit.id, outstanding });
+  }
+  audit(s, 'Recordatorios preparados', `${building.id} · ${queued.length} unidades`, actor);
+  return { buildingId: building.id, queued: queued.length, units: queued };
+}
+
 export function suggestPayment(s, p) {
   const units = s.units.filter(u => u.buildingId === p.buildingId);
   const aliasMatches = p.alias ? units.filter(u => u.aliasVerified && u.transferAlias.toLowerCase() === p.alias.toLowerCase()) : [];

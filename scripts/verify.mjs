@@ -63,6 +63,13 @@ try {
   assert.equal((await fetch(base+'/api/portal',{headers:{Cookie:residentCookie}})).status,401,'la sesión cerrada no vuelve a entrar');
   console.log('HTTP: autenticación, permisos, reclamo → autorización, pagos → cierre → emisión, PDF, portal, agenda y asistente verificados.');
   console.log('HTTP: portal del vecino con código de un solo uso, sesión propia, reclamo y aviso de pago sin acreditar verificados.');
+  const reminders=await request('/api/reminders',{buildingId:'30'},201);assert.ok(reminders.queued>=1,'hay unidades con saldo para recordar');
+  assert.equal((await request('/api/reminders',{buildingId:'30'},201)).queued,0,'el recordatorio del día no se duplica');
+  const reminderItem=(await request('/api/state')).outbox.find(o=>o.type==='payment_reminder');
+  assert.ok(reminderItem && /Saldo registrado/.test(reminderItem.payload.text));
+  assert.equal(reminderItem.status,'queued');
+  const noStatementConfig=await request('/api/gmail/statements',{},400);assert.match(noStatementConfig.error,/INTEGRATIONS_MODE=live/);
+  console.log('HTTP: recordatorios de pago sin duplicar y extracto de Gmail rechazado sin configuración.');
 
 
   const runtimeRequire=createRequire(`${process.env.HOME}/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json`);
@@ -133,6 +140,10 @@ try {
   await page.locator('[data-page="payments"]').first().click();
   await page.getByText('Avisos de pago de vecinos',{exact:true}).waitFor();
   console.log('Navegador: el aviso del portal aparece en Conciliación con su estado.');
+  await page.getByRole('button',{name:'Preparar recordatorios',exact:true}).click();
+  await page.locator('[data-page="settings"]').first().click();
+  await page.getByText('Recordatorio de pago',{exact:true}).first().waitFor();
+  console.log('Navegador: los recordatorios preparados aparecen en la bandeja de salida.');
   await page.locator('[data-page="home"]').first().click();await page.setViewportSize({width:390,height:844});await page.screenshot({path:'test-results/panel-mobile.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'La vista móvil tiene desborde horizontal');
   const residentIssued=await request('/api/access-codes',{unitId:'3002'},201);
