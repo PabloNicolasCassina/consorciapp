@@ -31,6 +31,17 @@ test('CSV con comillas, comas decimales y campos multilínea', () => {
   assert.equal(rows[0].importe,'100.000,01'); assert.equal(rows[0].pagador,'Gómez, Lucía');
   assert.throws(()=>parseCSV('id;fecha;importe\n1;2026-09-08;"1'),/comillas/);
 });
+test('dos actualizaciones seguidas generan dos envíos de Trello distintos', () => {
+  const store = openStore(':memory:');
+  try {
+    const first = store.mutate(s => d.updateClaim(s, 'REC-1002', { status: 'en_atencion' }, 'staff_1'));
+    const second = store.mutate(s => d.updateClaim(s, 'REC-1002', { priority: 'alta' }, 'staff_1'));
+    assert.ok(second.revision > first.revision);
+    const keys = store.read().outbox.filter(x => x.type === 'trello' && x.payload.claimId === 'REC-1002').map(x => x.key);
+    assert.equal(keys.length, 2);
+    assert.equal(new Set(keys).size, 2);
+  } finally { store.close(); }
+});
 test('SQLite persiste y revierte una importación inválida completa', () => {
   const folder=mkdtempSync(join(tmpdir(),'consorcio-test-')); const path=join(folder,'state.db');
   let store=openStore(path);store.mutate(s=>s.settings.employeeGroupName='Prueba persistida');store.close();store=openStore(path);

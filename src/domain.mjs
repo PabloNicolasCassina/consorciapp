@@ -7,6 +7,9 @@ export function requireStaff(s, staffId, roles = ['admin', 'operator', 'accounta
   return staff;
 }
 const financial = (s, actor) => requireStaff(s, actor, ['admin', 'accountant']);
+// Monotonic per-claim revision. Outbox keys must stay unique even when two edits
+// land in the same millisecond, which an ISO timestamp alone cannot guarantee.
+function touch(claim) { claim.updatedAt = now(); claim.revision = (claim.revision || 0) + 1; return claim; }
 export function balance(s, unitId, through = '9999-12-31') { return s.ledger.filter(x => x.unitId === unitId && x.date <= through).reduce((n, x) => n + x.amount, 0); }
 export function account(s, unitId) {
   const unit = s.units.find(u => u.id === unitId); if (!unit) throw new Error('Unidad no encontrada');
@@ -27,11 +30,11 @@ export function createClaim(s, input, actor = 'cliente') {
   if (input.claimId) {
     claim = s.claims.find(x => x.id === input.claimId && x.unitId === unit.id);
     if (!claim) throw new Error('Ese reclamo no corresponde a esta unidad');
-    claim.messages.push({ text, channel: input.channel, at: now() }); claim.updatedAt = now();
+    claim.messages.push({ text, channel: input.channel, at: now() }); touch(claim);
     if (claim.status === 'resuelto') claim.status = 'nuevo';
   } else {
     const severe = /inundaci[oó]n|inundad|agua.*(?:entrando|sale|sale del)|p[eé]rdida.*agua|filtraci[oó]n|gas|incendio|chispa/i.test(text);
-    claim = { id: `REC-${Math.max(1000, ...s.claims.map(c => Number(c.id.split('-')[1]) || 0)) + 1}`, unitId: unit.id, channel: input.channel, sender: input.sender || unit.phone, title: (input.title || text.split(/[.!?\n]/)[0]).slice(0, 90), description: text, priority: severe ? 'alta' : 'normal', priorityReason: severe ? 'Se detectó un posible incidente que requiere revisión prioritaria de la oficina.' : 'Sin indicadores de urgencia en el texto; prioridad revisable.', status: 'nuevo', assignee: null, createdAt: now(), updatedAt: now(), trelloId: null, trelloUrl: null, messages: [{ text, channel: input.channel, at: now() }] };
+    claim = { id: `REC-${Math.max(1000, ...s.claims.map(c => Number(c.id.split('-')[1]) || 0)) + 1}`, unitId: unit.id, channel: input.channel, sender: input.sender || unit.phone, title: (input.title || text.split(/[.!?\n]/)[0]).slice(0, 90), description: text, priority: severe ? 'alta' : 'normal', priorityReason: severe ? 'Se detectó un posible incidente que requiere revisión prioritaria de la oficina.' : 'Sin indicadores de urgencia en el texto; prioridad revisable.', status: 'nuevo', assignee: null, createdAt: now(), updatedAt: now(), revision: 1, trelloId: null, trelloUrl: null, messages: [{ text, channel: input.channel, at: now() }] };
     s.claims.unshift(claim);
   }
   if (received) received.claimId = claim.id;
@@ -40,7 +43,7 @@ export function createClaim(s, input, actor = 'cliente') {
     claim.priority = 'critica';
     claim.priorityReason = 'Indicador de posible riesgo inmediato. Requiere intervención humana y no se agenda automáticamente.';
   }
-  queue(s, 'trello', { claimId: claim.id }, `trello:${claim.id}:${claim.messages.length}`);
+  queue(s, 'trello', { claimId: claim.id }, `trello:${claim.id}:rev:${claim.revision}`);
   audit(s, input.claimId ? 'Reclamo actualizado' : 'Reclamo registrado', `${claim.id} · ${unit.id} · ${input.channel}`, actor);
   if (s.settings.autoPlumbingApproval !== false && /inundaci[oó]n|inundad|filtraci[oó]n|p[eé]rdida.*agua|agua.*entrando/i.test(text) && claim.priority !== 'critica') {
     const provider = s.providers.find(p => /plomer/i.test(p.specialty));
@@ -58,7 +61,7 @@ export function updateClaim(s, claimId, input, actor) {
   }
   if (input.assignee !== undefined) { if (input.assignee && !s.staff.some(x => x.id === input.assignee && x.active)) throw new Error('Responsable inválido'); c.assignee = input.assignee || null; }
   if (input.priority !== undefined) { if (!['normal', 'alta', 'critica'].includes(input.priority)) throw new Error('Prioridad inválida'); c.priority = input.priority; }
-  c.updatedAt = now(); queue(s, 'trello', { claimId }, `trello:${claimId}:${c.updatedAt}`); audit(s, 'Reclamo editado', claimId, actor); return c;
+  touch(c); queue(s, 'trello', { claimId }, `trello:${claimId}:rev:${c.revision}`); audit(s, 'Reclamo editado', claimId, actor); return c;
 }
 
 export function requestApproval(s, claimId, providerId, actor) {
@@ -72,8 +75,8 @@ function prepareApproval(s, claimId, providerId, actor) {
   const existing = s.approvals.find(x => x.claimId === claimId && x.providerId === providerId && ['pending', 'approved'].includes(x.status));
   if (existing) {
     if (existing.status === 'pending' && claim.status !== 'pendiente_autorizacion') {
-      claim.status = 'pendiente_autorizacion'; claim.updatedAt = now();
-      queue(s, 'trello', { claimId }, `trello:${claimId}:approval:${existing.id}:restored:${claim.updatedAt}`);
+      claim.status = 'pendiente_autorizacion'; touch(claim);
+      queue(s, 'trello', { claimId }, `trello:${claimId}:approval:${existing.id}:restored:rev:${claim.revision}`);
       audit(s, 'Espera de autorización restablecida', `${claimId} · ${existing.id}`, actor);
     }
     return existing;
@@ -91,7 +94,7 @@ export function decideApproval(s, approvalId, decision, actor) {
   if (a.status !== 'pending') throw Object.assign(new Error('La solicitud ya fue respondida'), { status: 409 });
   if (a.expiresAt < now()) throw Object.assign(new Error('La autorización venció; creá una nueva solicitud'), { status: 409 });
   a.status = decision === 'approve' ? 'approved' : 'rejected'; a.actor = staff.id; a.decidedAt = now();
-  const c = s.claims.find(x => x.id === a.claimId); c.status = 'en_atencion'; c.updatedAt = now();
+  const c = s.claims.find(x => x.id === a.claimId); c.status = 'en_atencion'; touch(c);
   queue(s, 'trello', { claimId: c.id }, `trello:${c.id}:decision:${a.id}`);
   if (decision === 'approve') {
     const provider = s.providers.find(x => x.id === a.providerId); const unit = s.units.find(x => x.id === c.unitId); const building = s.buildings.find(x => x.id === unit.buildingId);
