@@ -22,12 +22,12 @@ S6 (supuesto): los datos existentes del usuario no se alteran. Toda operación d
 
 | ID | Spec | Route | Status | Commit / evidencia |
 | --- | --- | --- | --- | --- |
-| T1 | S1 | inline | hecho | `c8ab4f2` captura de la app completa (43 archivos, sin `.env` ni `data/`) |
+| T1 | S1 | inline | hecho | `c8ab4f2` captura de la app completa (46 archivos versionados, sin `.env` ni `data/`) |
 | T2 | S5 | inline | hecho | `14f1b4d` revisión monótona en claves de outbox; test nuevo y el de Trello en verde |
 | T3 | S2 | inline | hecho | `daaa224` checkpoint de WAL al cerrar; huérfanos en `data/archive/orphans/`; respaldo en `data/archive/2026-11-26-pre-p0/` |
 | T4 | S3 | inline | hecho | `0155289` `scripts/restore.mjs` + 3 tests; CLI probado con exit 2 sin `--yes` y exit 0 restaurando |
 | T5 | S4, S6 | inline | hecho | `0155289` tablas `entities`/`documents`/`meta`; migración real con paridad OK; 4 tests de store |
-| T6 | todas | inline + `gentle-ai-verify` | en curso | check, typecheck, test 40/40, verify HTTP+navegador OK; falta veredicto independiente |
+| T6 | todas | inline + `gentle-ai-verify` | hecho | veredicto independiente S1–S6 los seis cumplidos, sin blockers; check, typecheck, test 46/46, verify HTTP+navegador OK |
 
 ## Log
 
@@ -46,3 +46,7 @@ L6 (decisión de migración): se implementan tablas por entidad manteniendo la f
 L7 (ejecución): cada corrección se observó en rojo antes de arreglarse. La paridad de la migración se comprobó dos veces: sobre una copia y sobre la base real (6 reclamos, 4 boletas, 4 asientos, 33 eventos, 11 envíos, 2 mensajes, 4 sesiones idénticos). `npm run verify` pasó con base temporal: HTTP y navegador. La base real quedó migrada con `state_legacy` conservada y respaldo previo en `data/archive/2026-11-26-pre-p0/consorcio.sqlite.before-migration`.
 
 L8 (nota para el verificador): este equipo tiene Node 20 en el PATH y el proyecto requiere Node 24 (`node:sqlite`). `scripts/run.mjs` usa el runtime de Codex si existe, o la ruta de `CONSORCIO_NODE`. No tocar `data/consorcio.sqlite`: es la base real del usuario; usar copias.
+
+L9 (verificación independiente, `gentle-ai-verify`): S1 a S6 cumplidos, ningún blocker. Ejecutó `npm test` (40/40), `check`, `typecheck` y `verify` en una copia temporal, reprodujo la migración sobre el respaldo previo real con paridad profunda, confirmó que un restore rechazado deja la base byte a byte, que editar un reclamo no toca boletas ni libro mayor, y que el orden sobrevive al cierre. Comparó importación de pagos, cierre y liquidación contra `c8ab4f2` sin diferencias.
+
+L10 (avisos del verificador y qué se hizo): corregido el parseo de `scripts/restore.mjs` (un `--db` sin valor usaba `--yes` como ruta y salía con código 0) y los errores ahora son una línea sin stack trace. `validateState` rechaza entradas que no son objetos, así un respaldo con `claims:[null]` ya no restaura. Documentado `--db`, el código 2 y la ubicación del snapshot. Se acepta como deuda la observación de que el orden de claves del JSON de `/api/state` ahora depende de qué colecciones tienen datos: los consumidores son por clave y los valores son idénticos. Los 4 probes del verificador quedaron como `tests/p0-probes.test.mjs`, más 2 agregados para el parseo y el mensaje de error.

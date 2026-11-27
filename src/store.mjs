@@ -43,6 +43,10 @@ export function validateState(state) {
   if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('El respaldo no contiene un estado válido');
   for (const name of COLLECTIONS) if (!Array.isArray(state[name])) throw new Error(`El respaldo no incluye la colección ${name}`);
   if (!state.settings || typeof state.settings !== 'object' || Array.isArray(state.settings)) throw new Error('El respaldo no incluye la configuración');
+  for (const name of COLLECTIONS) {
+    const broken = state[name].findIndex(item => !item || typeof item !== 'object' || Array.isArray(item));
+    if (broken >= 0) throw new Error(`El respaldo tiene una entrada inválida en ${name} (posición ${broken})`);
+  }
   return state;
 }
 

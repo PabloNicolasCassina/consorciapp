@@ -25,14 +25,16 @@ Restaurar un respaldo:
 ```sh
 node scripts/restore.mjs consorcio-backup.json          # valida y muestra el plan
 node scripts/restore.mjs consorcio-backup.json --yes    # reemplaza el estado
+node scripts/restore.mjs respaldo.json --db copia.sqlite # otra base, para probar
 ```
 
-La restauración valida la forma del archivo, guarda el estado actual en
-`data/backups/pre-restore-<fecha>.json` y recién después escribe. Una base del
-formato anterior se migra sola al abrirla y la tabla vieja queda como
-`state_legacy`. Al cerrar, el WAL se vuelca en el archivo principal: si el proceso
-se interrumpió, abrir y cerrar una vez antes de copiar `data/`.
-`data/archive/` y `data/backups/` son locales y no se versionan.
+Sin `--yes` valida y sale con código 2 sin escribir. La restauración comprueba la
+forma del archivo, guarda el estado actual en `backups/pre-restore-<fecha>.json`
+junto a la base destino y recién después escribe. Una base del formato anterior se
+migra sola al abrirla y la tabla vieja queda como `state_legacy`. Al cerrar, el WAL
+se vuelca en el archivo principal: si el proceso se interrumpió, abrir y cerrar una
+vez antes de copiar `data/`. `data/archive/` y `data/backups/` son locales y no se
+versionan.
 
 ## Conectar OpenRouter
 
