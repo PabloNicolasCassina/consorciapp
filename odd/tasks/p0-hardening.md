@@ -22,12 +22,12 @@ S6 (supuesto): los datos existentes del usuario no se alteran. Toda operación d
 
 | ID | Spec | Route | Status | Commit / evidencia |
 | --- | --- | --- | --- | --- |
-| T1 | S1 | inline | pendiente | — |
-| T2 | S5 | inline | pendiente | — |
-| T3 | S2 | inline | pendiente | — |
-| T4 | S3 | inline | pendiente | — |
-| T5 | S4, S6 | inline | pendiente | — |
-| T6 | todas | inline + verificador independiente | pendiente | — |
+| T1 | S1 | inline | hecho | `c8ab4f2` captura de la app completa (43 archivos, sin `.env` ni `data/`) |
+| T2 | S5 | inline | hecho | `14f1b4d` revisión monótona en claves de outbox; test nuevo y el de Trello en verde |
+| T3 | S2 | inline | hecho | `daaa224` checkpoint de WAL al cerrar; huérfanos en `data/archive/orphans/`; respaldo en `data/archive/2026-11-26-pre-p0/` |
+| T4 | S3 | inline | hecho | `0155289` `scripts/restore.mjs` + 3 tests; CLI probado con exit 2 sin `--yes` y exit 0 restaurando |
+| T5 | S4, S6 | inline | hecho | `0155289` tablas `entities`/`documents`/`meta`; migración real con paridad OK; 4 tests de store |
+| T6 | todas | inline + `gentle-ai-verify` | en curso | check, typecheck, test 40/40, verify HTTP+navegador OK; falta veredicto independiente |
 
 ## Log
 
@@ -42,3 +42,7 @@ L4 (línea base observada): `npm run check` pasa. `npm test` da 30/31. Falla `te
 L5 (inventario de datos): la única base con datos es `data/consorcio.sqlite` (6 reclamos, 4 boletas, 4 asientos, 33 eventos, último 2026-10-18T22:50Z). Los otros `consorcio N.sqlite-wal/-shm` no tienen archivo principal: son huérfanos. El WAL canónico tiene 959 KB sin checkpoint, así que copiar solo el `.sqlite` perdería casi todo el estado.
 
 L6 (decisión de migración): se implementan tablas por entidad manteniendo la forma de documento en la API, en lugar de normalizar con columnas tipadas y capa de repositorio. Motivo: elimina la reescritura del blob completo y el riesgo de un único registro corrupto, sin tocar `domain.mjs` ni el servidor. Costo aceptado: cada `mutate` sigue siendo O(n) sobre el documento. La normalización completa queda como trabajo posterior.
+
+L7 (ejecución): cada corrección se observó en rojo antes de arreglarse. La paridad de la migración se comprobó dos veces: sobre una copia y sobre la base real (6 reclamos, 4 boletas, 4 asientos, 33 eventos, 11 envíos, 2 mensajes, 4 sesiones idénticos). `npm run verify` pasó con base temporal: HTTP y navegador. La base real quedó migrada con `state_legacy` conservada y respaldo previo en `data/archive/2026-11-26-pre-p0/consorcio.sqlite.before-migration`.
+
+L8 (nota para el verificador): este equipo tiene Node 20 en el PATH y el proyecto requiere Node 24 (`node:sqlite`). `scripts/run.mjs` usa el runtime de Codex si existe, o la ruta de `CONSORCIO_NODE`. No tocar `data/consorcio.sqlite`: es la base real del usuario; usar copias.
