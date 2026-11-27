@@ -35,7 +35,35 @@ try {
   assert.equal((await fetch(base+'/boletas/'+invoice.portalToken)).status,200);assert.equal((await fetch(base+'/boletas/not-a-real-token')).status,404);
   const slots=await request('/api/slots');await request('/api/appointments',{claimId:created.claim.id,start:slots.slots[0].start},201);
   const result=await request('/api/assistant',{sender:state.units[0].phone,channel:'whatsapp',text:'Quiero ver mi saldo',forceDemo:true});assert.equal(result.mode,'demo');
+  const portalPage=await fetch(base+'/portal');assert.equal(portalPage.status,200);assert.match(await portalPage.text(),/Entrá a tu unidad|Cargando tu unidad/);
+  assert.equal((await fetch(base+'/api/portal')).status,401,'el portal exige sesión propia');
+  const issued=await request('/api/access-codes',{unitId:'3001'},201);assert.match(issued.code,/^[A-Z2-9]{10}$/);
+  const wrongLogin=await fetch(base+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unitId:'3001',code:'ZZZZZZZZZZ'})});assert.equal(wrongLogin.status,401);
+  const login=await fetch(base+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unitId:'3001',code:issued.code})});
+  assert.equal(login.status,200);
+  const setCookies=typeof login.headers.getSetCookie==='function'?login.headers.getSetCookie():[login.headers.get('set-cookie')];
+  const residentCookie=setCookies.filter(Boolean).map(value=>value.split(';')[0]).find(value=>value.startsWith('consorcio_vecino='));
+  assert.ok(residentCookie,'la sesión del vecino usa su propia cookie');
+  const portalState=await (await fetch(base+'/api/portal',{headers:{Cookie:residentCookie}})).json();
+  assert.equal(portalState.unit.id,'3001');
+  assert.ok(portalState.invoices.every(invoice=>invoice.id.endsWith('3001')),'solo boletas de la unidad');
+  assert.equal((await fetch(base+'/api/state',{headers:{Cookie:residentCookie}})).status,401,'la cookie del vecino no abre la oficina');
+  const reused=await fetch(base+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unitId:'3001',code:issued.code})});assert.equal(reused.status,401,'el código es de un solo uso');
+  const paymentsBefore=(await request('/api/state')).payments.length;
+  const residentClaim=await (await fetch(base+'/api/portal/claims',{method:'POST',headers:{'Content-Type':'application/json',Cookie:residentCookie},body:JSON.stringify({unitId:'3002',text:'Pérdida de agua bajo la pileta de la cocina'})})).json();
+  const residentClaimStored=(await request('/api/state')).claims.find(claim=>claim.id===residentClaim.id);
+  assert.equal(residentClaimStored.unitId,'3001','el reclamo queda en la unidad de la sesión');
+  assert.equal(residentClaimStored.channel,'portal');
+  const notice=await fetch(base+'/api/portal/notices',{method:'POST',headers:{'Content-Type':'application/json',Cookie:residentCookie},body:JSON.stringify({amount:'1.000,00',date:'2026-10-01',reference:'OP-PORTAL'})});
+  assert.equal(notice.status,201);
+  const afterNotice=await request('/api/state');assert.equal(afterNotice.payments.length,paymentsBefore,'un aviso no crea un pago bancario');
+  assert.ok(!afterNotice.ledger.some(entry=>entry.description.includes('OP-PORTAL')),'un aviso no toca la cuenta corriente');
+  assert.ok(afterNotice.paymentNotices.some(item=>item.reference==='OP-PORTAL'&&item.unitId==='3001'));
+  assert.equal((await fetch(base+'/api/portal/logout',{method:'POST',headers:{Cookie:residentCookie}})).status,200);
+  assert.equal((await fetch(base+'/api/portal',{headers:{Cookie:residentCookie}})).status,401,'la sesión cerrada no vuelve a entrar');
   console.log('HTTP: autenticación, permisos, reclamo → autorización, pagos → cierre → emisión, PDF, portal, agenda y asistente verificados.');
+  console.log('HTTP: portal del vecino con código de un solo uso, sesión propia, reclamo y aviso de pago sin acreditar verificados.');
+
 
   const runtimeRequire=createRequire(`${process.env.HOME}/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json`);
   let playwright;
@@ -103,6 +131,19 @@ try {
   for(const section of ['approvals','payments','units','expenses','agenda','settings']){await page.locator(`[data-page="${section}"]`).first().click();await page.locator('#page-content h1').waitFor();}
   await page.locator('[data-page="home"]').first().click();await page.setViewportSize({width:390,height:844});await page.screenshot({path:'test-results/panel-mobile.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'La vista móvil tiene desborde horizontal');
+  const residentIssued=await request('/api/access-codes',{unitId:'3002'},201);
+  const residentContext=await browser.newContext({viewport:{width:390,height:844}});
+  const residentPage=await residentContext.newPage();
+  await residentPage.goto(base+'/portal');
+  await residentPage.getByRole('heading',{name:'Entrá a tu unidad',exact:true}).waitFor();
+  await residentPage.locator('input[name="unitId"]').fill('3002');
+  await residentPage.locator('input[name="code"]').fill(residentIssued.code);
+  await residentPage.getByRole('button',{name:'Ingresar',exact:true}).click();
+  await residentPage.getByRole('heading',{name:/Unidad 3002/}).waitFor();
+  await residentPage.getByText('Saldo de tu cuenta',{exact:true}).waitFor();
+  assert.equal(await residentPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'El portal móvil tiene desborde horizontal');
+  await residentPage.screenshot({path:'test-results/portal-mobile.png',fullPage:true});
+  console.log('Navegador: portal del vecino con código de acceso, saldo, boletas y vista móvil verificados.');
   assert.deepEqual(errors,[]);console.log('Navegador: login, formulario → API → registro visible, chat, navegación y vista móvil verificados sin errores de JavaScript.');
 } finally {
   if(browser)await browser.close();child.kill('SIGTERM');await once(child,'exit').catch(()=>{});rmSync(folder,{recursive:true,force:true});

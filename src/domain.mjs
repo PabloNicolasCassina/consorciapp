@@ -23,7 +23,7 @@ export function queue(s, type, payload, key) {
 export function createClaim(s, input, actor = 'cliente') {
   const unit = s.units.find(u => u.id === input.unitId); if (!unit) throw new Error('Seleccioná una unidad válida');
   const text = String(input.text || '').trim(); if (text.length < 8 || text.length > 10000) throw new Error('El reclamo debe tener entre 8 y 10.000 caracteres');
-  if (!['whatsapp', 'gmail', 'office'].includes(input.channel)) throw new Error('Canal inválido');
+  if (!['whatsapp', 'gmail', 'office', 'portal'].includes(input.channel)) throw new Error('Canal inválido');
   const received = input.sourceId && s.inbox.find(x => x.sourceId === input.sourceId && x.channel === input.channel);
   if (received?.claimId) return { duplicate: true, claim: s.claims.find(c => c.id === received.claimId) };
   let claim;
@@ -128,6 +128,22 @@ export function importPayments(s, input, actor) {
     Object.assign(p, suggestPayment(s, p)); s.payments.push(p); result.imported++;
   }
   audit(s, 'Extracto importado', `${result.imported} ingresos · ${result.duplicates} duplicados · ${result.ignored} débitos omitidos`, actor); return result;
+}
+
+// A vecino notice is intent, not proof: it never touches the ledger or the
+// balance. Imputation still comes from the bank extract.
+export function notifyPayment(s, input, actor) {
+  const unit = s.units.find(u => u.id === input.unitId); if (!unit) throw new Error('Unidad inválida');
+  const amount = cents(input.amount); if (amount <= 0) throw new Error('Indicá el importe que transferiste');
+  const date = input.date || dateAR();
+  if (!validDate(date)) throw new Error('La fecha del aviso no es válida');
+  if (date > dateAR()) throw new Error('El aviso no puede tener una fecha futura');
+  const existing = s.paymentNotices.find(n => n.unitId === unit.id && n.amount === amount && n.date === date && n.status === 'pending_review');
+  if (existing) return existing;
+  const notice = { id: id('notice'), unitId: unit.id, amount, date, reference: String(input.reference || '').trim().slice(0, 100), note: String(input.note || '').trim().slice(0, 500), channel: 'portal', status: 'pending_review', createdAt: now() };
+  s.paymentNotices.push(notice);
+  audit(s, 'Aviso de pago recibido', `${unit.id} · ${money(amount)} · ${date}`, actor);
+  return notice;
 }
 
 // V1 policy: approved percentage, prorated to outstanding balance at the first due date;

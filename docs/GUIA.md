@@ -93,6 +93,28 @@ reglas para probar reclamos, saldos y horarios, sin comprensión general del len
 Los clientes solo consultan su propia unidad. Los incidentes críticos requieren
 atención humana; no se resuelven asignándoles una cita automática.
 
+## Portal del vecino
+
+Cada unidad tiene un portal propio en `/portal`. Para habilitar el acceso:
+
+1. En Unidades, abrir Cuenta corriente y pulsar **Código de acceso al portal**.
+2. Entregar el código de unidad y el código de acceso por un canal privado.
+
+El código vence a los 15 minutos, sirve una sola vez y emitir uno nuevo anula el
+anterior. El vecino ingresa con esos dos datos y ve su saldo, sus movimientos, sus
+boletas en PDF y sus reclamos. Desde ahí puede registrar un reclamo y avisar una
+transferencia.
+
+Un aviso de pago **no acredita**: queda como pendiente de revisión y la imputación
+sigue saliendo del extracto bancario. El portal no muestra otras unidades ni
+permite ejecutar acciones de oficina.
+
+La sesión del vecino es independiente de `APP_ADMIN_TOKEN`: cookie `HttpOnly`,
+`SameSite=Strict`, token aleatorio guardado como hash, 12 horas de duración y botón
+Salir. Códigos y sesiones viven en tablas aparte (`auth_codes`, `auth_sessions`) y
+no aparecen en el panel ni en el respaldo JSON. La entrega del código es manual
+porque WhatsApp y Gmail siguen en modo demo.
+
 ## Probar pagos y expensas
 
 1. Seleccionar Porres y abrir Conciliación → Importar extracto → Usar extracto
@@ -213,6 +235,7 @@ credenciales; las pruebas de adaptadores usan mocks.
 | Rol | Permisos |
 | --- | --- |
 | Cliente identificado | Su cuenta, reclamos y citas. |
+| Vecino con sesión de portal | Su unidad únicamente: cuenta, boletas, reclamos y aviso de pago. |
 | Operaciones | Reclamos, agenda y solicitudes de autorización. |
 | Contaduría | Pagos, gastos, cuentas y liquidaciones. |
 | Administración | Aprobaciones, configuración y las operaciones anteriores. |

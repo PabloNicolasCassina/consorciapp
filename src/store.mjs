@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { createAuth } from './auth.mjs';
 
 export const id = prefix => `${prefix}_${randomUUID().slice(0, 12)}`;
 export const now = () => new Date().toISOString();
@@ -31,19 +32,27 @@ export function seed() {
     payments: [], expenses: [], periods: [{ id: '30:2026-08', buildingId: '30', period: '2026-08', due1: '2026-09-10', due2: '2026-09-20', cutoff: '2026-09-20', status: 'issued', totalExpenses: 40000000, identificationAdjustment: 10 }],
     invoices: ['01', '02', '03', '04'].map(code => ({ id: `FAC-202608-30${code}`, buildingId: '30', unitId: `30${code}`, period: '2026-08', due1: '2026-09-10', due2: '2026-09-20', currentCents: 10000000, previousBalanceCents: 0, identificationAdjustment: Number(code), totalCents: 10000000 + Number(code), secondCents: 10200000 + Number(code), surchargeCents: 200000, issuedAt: now(), portalToken: randomUUID() })),
     ledger: ['01', '02', '03', '04'].map(code => ({ id: id('ledger'), unitId: `30${code}`, period: '2026-08', type: 'charge', amount: 10000000 + Number(code), description: 'Expensas agosto + ajuste identificador', date: '2026-09-01', invoiceId: `FAC-202608-30${code}` })),
-    appointments: [], outbox: [], inbox: [], sessions: [], audit: [], settings: { employeeGroupName: 'Oficina · Consorcios', groupMode: 'manual', matchMode: 'review', timezone: 'America/Argentina/Cordoba', slotMinutes: 30 }
+    appointments: [], outbox: [], inbox: [], sessions: [], audit: [], paymentNotices: [], settings: { employeeGroupName: 'Oficina · Consorcios', groupMode: 'manual', matchMode: 'review', timezone: 'America/Argentina/Cordoba', slotMinutes: 30 }
   };
 }
 
 const COLLECTIONS = ['buildings', 'units', 'staff', 'providers', 'claims', 'approvals', 'payments', 'expenses', 'periods', 'invoices', 'ledger', 'appointments', 'outbox', 'inbox', 'sessions', 'audit'];
+// Collections added after the first release: older backups simply do not have
+// them, so a missing one is normalized to an empty list instead of rejected.
+const OPTIONAL_COLLECTIONS = ['paymentNotices'];
+const ALL_COLLECTIONS = [...COLLECTIONS, ...OPTIONAL_COLLECTIONS];
 
 // Imported backups are untrusted input: the shape the domain reads must be there
 // before anything replaces live data.
 export function validateState(state) {
   if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('El respaldo no contiene un estado válido');
   for (const name of COLLECTIONS) if (!Array.isArray(state[name])) throw new Error(`El respaldo no incluye la colección ${name}`);
+  for (const name of OPTIONAL_COLLECTIONS) {
+    if (state[name] === undefined) { state[name] = []; continue; }
+    if (!Array.isArray(state[name])) throw new Error(`El respaldo no incluye la colección ${name}`);
+  }
   if (!state.settings || typeof state.settings !== 'object' || Array.isArray(state.settings)) throw new Error('El respaldo no incluye la configuración');
-  for (const name of COLLECTIONS) {
+  for (const name of ALL_COLLECTIONS) {
     const broken = state[name].findIndex(item => !item || typeof item !== 'object' || Array.isArray(item));
     if (broken >= 0) throw new Error(`El respaldo tiene una entrada inválida en ${name} (posición ${broken})`);
   }
@@ -73,7 +82,24 @@ function createSchema(db) {
   );
   CREATE INDEX IF NOT EXISTS entities_order ON entities(collection, position);
   CREATE TABLE IF NOT EXISTS documents (name TEXT PRIMARY KEY, data TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+  CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS auth_codes (
+    id TEXT PRIMARY KEY,
+    unit_id TEXT NOT NULL,
+    code_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
+    unit_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS auth_codes_unit ON auth_codes(unit_id);`);
 }
 
 function readRaw(db) {
@@ -89,7 +115,7 @@ function readRaw(db) {
     state[doc.name] = JSON.parse(doc.data);
     previous.documents.set(doc.name, doc.data);
   }
-  for (const name of COLLECTIONS) if (!state[name]) state[name] = [];
+  for (const name of ALL_COLLECTIONS) if (!state[name]) state[name] = [];
   return { state, previous };
 }
 
@@ -119,9 +145,9 @@ function writeDiff(db, state, previous) {
 }
 
 function sameState(a, b) {
-  for (const name of COLLECTIONS) if (JSON.stringify(a[name]) !== JSON.stringify(b[name])) return false;
-  const keysA = Object.keys(a).filter(name => !COLLECTIONS.includes(name));
-  const keysB = Object.keys(b).filter(name => !COLLECTIONS.includes(name));
+  for (const name of ALL_COLLECTIONS) if (JSON.stringify(a[name]) !== JSON.stringify(b[name])) return false;
+  const keysA = Object.keys(a).filter(name => !ALL_COLLECTIONS.includes(name));
+  const keysB = Object.keys(b).filter(name => !ALL_COLLECTIONS.includes(name));
   if (keysA.length !== keysB.length) return false;
   return keysA.every(name => JSON.stringify(a[name]) === JSON.stringify(b[name]));
 }
@@ -158,7 +184,10 @@ export function openStore(path) {
   const empty = !db.prepare('SELECT 1 FROM entities LIMIT 1').get() && !db.prepare('SELECT 1 FROM documents LIMIT 1').get();
   if (!migrated && empty) writeDiff(db, seed(), { entities: new Map(), documents: new Map() });
   db.prepare('INSERT INTO meta (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value=excluded.value').run('schema_version', '2');
+  const auth = createAuth(db);
+  auth.purgeExpired();
   return {
+    auth,
     read() { return readRaw(db).state; },
     mutate(fn) {
       db.exec('BEGIN IMMEDIATE');

@@ -8,6 +8,7 @@ import * as domain from './domain.mjs';
 import { reply, identityFor } from './assistant.mjs';
 import { integrationStatus, dispatch, processOutbox, pollGmail, validSignature, ingestWhatsapp, processWhatsapp, availableSlots } from './integrations.mjs';
 import { invoicePDF } from './pdf.mjs';
+import { portalState, portalClaim, portalNotice } from './portal.mjs';
 import { money, cents, dateAR, integer } from './money.mjs';
 import { id } from './store.mjs';
 
@@ -29,8 +30,10 @@ const server=http.createServer(async(req,res)=>{
     const requestHost=(req.headers.host || '').split(':')[0];
     const localHost=['localhost','127.0.0.1','[::1]'].includes(requestHost);
     const publicWebhook=path==='/webhooks/whatsapp';
-    const portal=path.startsWith('/boletas/');
-    if(!localHost && !publicWebhook && !portal && !process.env.APP_ADMIN_TOKEN)return send(res,403,{error:'El panel remoto requiere APP_ADMIN_TOKEN'});
+    // The resident portal authenticates with its own cookie, never with APP_ADMIN_TOKEN.
+    const resident=path==='/portal'||path==='/portal.js'||path==='/portal.css'||path==='/api/portal'||path.startsWith('/api/portal/');
+    const invoiceLink=path.startsWith('/boletas/');
+    if(!localHost && !publicWebhook && !resident && !invoiceLink && !process.env.APP_ADMIN_TOKEN)return send(res,403,{error:'El panel remoto requiere APP_ADMIN_TOKEN'});
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}` && req.headers.origin!==`https://${req.headers.host}`)return send(res,403,{error:'Origen no autorizado'});
     if(publicWebhook){
       if(req.method==='GET'){
@@ -43,7 +46,7 @@ const server=http.createServer(async(req,res)=>{
       // Commit to SQLite before acknowledging. A durable inbox worker calls the model later.
       ingestWhatsapp(store,payload);return send(res,200,{received:true});
     }
-    if(portal){
+    if(invoiceLink){
       const token=path.split('/')[2]?.replace(/\.pdf$/,'');const inv=store.read().invoices.find(x=>safeEqual(x.portalToken,token));
       if(!inv)return send(res,404,'Boleta no encontrada','text/plain');
       if(path.endsWith('.pdf'))return send(res,200,await invoicePDF(store.read(),inv.id),'application/pdf');
@@ -55,7 +58,14 @@ const server=http.createServer(async(req,res)=>{
       res.setHeader('Set-Cookie',`consorcio_session=${encodeURIComponent(adminToken)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${req.socket.encrypted?'; Secure':''}`);return send(res,200,{ok:true});
     }
     const cookie=req.headers.cookie?.match(/(?:^|;\s*)consorcio_session=([^;]+)/)?.[1];
-    if(path.startsWith('/api/') && adminToken && !safeEqual(req.headers.authorization?.replace(/^Bearer /,''),adminToken) && !safeEqual(cookie?decodeURIComponent(cookie):'',adminToken))return send(res,401,{error:'Ingresá la clave de administración'});
+    if(path.startsWith('/api/') && !resident && adminToken && !safeEqual(req.headers.authorization?.replace(/^Bearer /,''),adminToken) && !safeEqual(cookie?decodeURIComponent(cookie):'',adminToken))return send(res,401,{error:'Ingresá la clave de administración'});
+    const residentCookie=req.headers.cookie?.match(/(?:^|;\s*)consorcio_vecino=([^;]+)/)?.[1];
+    const residentToken=residentCookie?decodeURIComponent(residentCookie):'';
+    const residentSession=residentToken?store.auth.sessionFrom(residentToken):null;
+    if(req.method==='GET' && path==='/api/portal'){
+      if(!residentSession)return send(res,401,{error:'Ingresá con el código de tu unidad'});
+      return send(res,200,portalState(store.read(),residentSession.unitId));
+    }
     if(req.method==='GET' && path==='/api/state'){
       const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),integrations:integrationStatus(),localOnly:true});
     }
@@ -65,6 +75,28 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET' && pdfMatch)return send(res,200,await invoicePDF(store.read(),pdfMatch[1]),'application/pdf');
     if(path.startsWith('/api/') && ['POST','PATCH'].includes(req.method)){
       const input=JSON.parse((await rawBody(req)).toString() || '{}');const actor=input.actor || 'staff_1';
+      if(path.startsWith('/api/portal/')){
+        if(path==='/api/portal/login'){
+          const unitId=String(input.unitId||'').trim();
+          try{
+            if(!store.read().units.some(u=>u.id===unitId))throw new Error('Código inválido o vencido');
+            store.auth.redeemCode(unitId,input.code);
+          }catch(e){return send(res,401,{error:e.message});}
+          const session=store.auth.openSession(unitId);
+          res.setHeader('Set-Cookie',`consorcio_vecino=${encodeURIComponent(session.token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${req.socket.encrypted?'; Secure':''}`);
+          store.mutate(s=>audit(s,'Acceso al portal del vecino',unitId,`vecino:${unitId}`));
+          return send(res,200,{ok:true,unitId,expiresAt:session.expiresAt});
+        }
+        if(!residentSession)return send(res,401,{error:'Ingresá con el código de tu unidad'});
+        if(path==='/api/portal/logout'){
+          store.auth.closeSession(residentToken);
+          res.setHeader('Set-Cookie',`consorcio_vecino=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${req.socket.encrypted?'; Secure':''}`);
+          return send(res,200,{ok:true});
+        }
+        if(path==='/api/portal/claims')return send(res,201,portalClaim(store,residentSession.unitId,input));
+        if(path==='/api/portal/notices')return send(res,201,portalNotice(store,residentSession.unitId,input));
+        return send(res,404,{error:'Ruta inexistente'});
+      }
       if(path==='/api/assistant'){
         const identity=identityFor(store.read(),String(input.sender || ''),input.channel || 'whatsapp');
         const result=await reply(store,identity,String(input.text || ''),{forceDemo:!!input.forceDemo});return send(res,200,result);
@@ -115,6 +147,14 @@ const server=http.createServer(async(req,res)=>{
       if(path==='/api/inbox/resolve')return send(res,200,store.mutate(s=>{
         const i=s.inbox.find(x=>x.sourceId===input.sourceId && x.channel===input.channel && x.status==='unidentified');if(!i)throw new Error('Mensaje no encontrado');s.inbox=s.inbox.filter(x=>x!==i);return domain.createClaim(s,{unitId:input.unitId,channel:i.channel,text:i.text,title:i.title,sender:i.sender,sourceId:i.sourceId},actor);
       }));
+      if(path==='/api/access-codes'){
+        domain.requireStaff(store.read(),actor,['admin','operator']);
+        const unitId=String(input.unitId||'');
+        if(!store.read().units.some(u=>u.id===unitId))throw new Error('Unidad inexistente');
+        const code=store.auth.issueCode(unitId);
+        store.mutate(s=>audit(s,'Código de acceso al portal generado',`${unitId} · vence ${code.expiresAt}`,actor));
+        return send(res,201,{unitId,...code});
+      }
       if(path==='/api/settings')return send(res,200,store.mutate(s=>{
         domain.requireStaff(s,actor,['admin']);
         if(input.employeeGroupName!==undefined)s.settings.employeeGroupName=String(input.employeeGroupName).slice(0,100);
@@ -127,7 +167,7 @@ const server=http.createServer(async(req,res)=>{
       return send(res,404,{error:'Ruta inexistente'});
     }
     if(req.method==='GET'){
-      const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/fixtures/pagos.csv':'../fixtures/pagos.csv'};const file=files[path];
+      const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/portal':'portal.html','/portal.js':'portal.js','/portal.css':'portal.css','/fixtures/pagos.csv':'../fixtures/pagos.csv'};const file=files[path];
       if(file){const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.csv':'text/csv; charset=utf-8'}[extname(file)];return send(res,200,readFileSync(resolve(root,'public',file)),mime);}
     }
     return send(res,404,{error:'No encontrado'});

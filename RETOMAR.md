@@ -188,3 +188,22 @@ se publica el repositorio.
   se reensambla en memoria, así que el dominio no cambió.
 - Verificación: `npm run check`, `npm run typecheck`, `npm test` (40/40) y
   `npm run verify` (HTTP y navegador con base temporal) pasaron.
+
+## P1: portal del vecino con identidad propia (27 de noviembre de 2026)
+
+Rama `p1-vecino`. El vecino entra en `/portal` con el código de su unidad y un
+código de acceso de un solo uso que genera la administración desde Cuenta
+corriente. La sesión es propia (cookie HttpOnly, SameSite=Strict, token hasheado en
+`auth_sessions`, 12 h, cierre de sesión) y no reutiliza `APP_ADMIN_TOKEN`.
+
+El portal muestra saldo, movimientos, boletas y reclamos de esa unidad. Permite
+registrar un reclamo y avisar un pago. El aviso queda `pending_review`, visible en
+Conciliación, y no toca el libro mayor ni el saldo: la acreditación sigue saliendo
+del extracto.
+
+Ninguna ruta del portal recibe la unidad desde el cuerpo del pedido: sale de la
+sesión. El canal de entrega del código es manual porque WhatsApp y Gmail siguen en
+modo demo (spec S6). Códigos y sesiones no viajan en el estado ni en el respaldo.
+
+Verificación: 59 pruebas, `check`, `typecheck` y `verify` con HTTP y navegador
+(incluida la vista móvil del portal) pasaron.
