@@ -16,9 +16,23 @@ Abrir **http://localhost:3210**. En Mac también se puede ejecutar
 usar el runtime de Codex de esta computadora si el Node del sistema es anterior.
 En una instalación nueva: `pnpm install --frozen-lockfile`, con Node 24+.
 
-Los registros se conservan en `data/consorcio.sqlite`. Configuración permite
-exportar un respaldo JSON. Todavía no hay restauración automática del JSON.
-Para copiar SQLite, detener el servidor y respaldar la carpeta `data` completa.
+Los registros se conservan en `data/consorcio.sqlite`, con una fila por entidad
+(reclamos, boletas, asientos y demás colecciones). Configuración permite exportar
+un respaldo JSON: ese archivo es la copia canónica.
+
+Restaurar un respaldo:
+
+```sh
+node scripts/restore.mjs consorcio-backup.json          # valida y muestra el plan
+node scripts/restore.mjs consorcio-backup.json --yes    # reemplaza el estado
+```
+
+La restauración valida la forma del archivo, guarda el estado actual en
+`data/backups/pre-restore-<fecha>.json` y recién después escribe. Una base del
+formato anterior se migra sola al abrirla y la tabla vieja queda como
+`state_legacy`. Al cerrar, el WAL se vuelca en el archivo principal: si el proceso
+se interrumpió, abrir y cerrar una vez antes de copiar `data/`.
+`data/archive/` y `data/backups/` son locales y no se versionan.
 
 ## Conectar OpenRouter
 
@@ -226,6 +240,7 @@ El panel usa Node y SQLite. `npm run agent:dev` inicia una superficie eve intern
 adicional con herramientas de consulta y bearer token. Requiere GEMINI_API_KEY,
 APP_ADMIN_TOKEN y EVE_OPERATOR_ID. No expone shell, archivos ni pagos.
 
-El estado se guarda como documento transaccional en SQLite: adecuado para la
-prueba local, no para múltiples réplicas o gran volumen. Producción requiere
-tablas relacionales, autenticación, backup/restauración y revisión contable.
+El estado se guarda en SQLite con una fila por entidad y se reensambla como
+documento en memoria: alcanza para una oficina local, no para múltiples réplicas
+ni gran volumen. Producción requiere tablas tipadas, autenticación individual,
+backup/restauración operativa y revisión contable.

@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
-import { openStore, audit, now } from './store.mjs';
+import { openStore, audit, backupEnvelope } from './store.mjs';
 import * as domain from './domain.mjs';
 import { reply, identityFor } from './assistant.mjs';
 import { integrationStatus, dispatch, processOutbox, pollGmail, validSignature, ingestWhatsapp, processWhatsapp, availableSlots } from './integrations.mjs';
@@ -60,7 +60,7 @@ const server=http.createServer(async(req,res)=>{
       const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),integrations:integrationStatus(),localOnly:true});
     }
     if(req.method==='GET' && path==='/api/slots')return send(res,200,await availableSlots(store));
-    if(req.method==='GET' && path==='/api/backup'){res.setHeader('Content-Disposition','attachment; filename="consorcio-backup.json"');return send(res,200,{version:1,exportedAt:now(),data:store.read()});}
+    if(req.method==='GET' && path==='/api/backup'){res.setHeader('Content-Disposition','attachment; filename="consorcio-backup.json"');return send(res,200,backupEnvelope(store.read()));}
     const pdfMatch=/^\/api\/invoices\/([^/]+)\.pdf$/.exec(path);
     if(req.method==='GET' && pdfMatch)return send(res,200,await invoicePDF(store.read(),pdfMatch[1]),'application/pdf');
     if(path.startsWith('/api/') && ['POST','PATCH'].includes(req.method)){

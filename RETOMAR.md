@@ -165,3 +165,28 @@ de Trello y el asistente distingue cola automática de modo simulado.
 31 pruebas y verificación HTTP/navegador con base temporal pasaron.
 Se verificó por API la tarjeta real de REC-1006. Servidor activo con esta config.
 Respaldo al activar: data/backups/trello-activation.json, ignorado en Git.
+
+## P0: base endurecida (26 de noviembre de 2026)
+
+Se versionó la aplicación completa: hasta ahora todo `src/`, `public/`, `docs/`,
+`scripts/` y `agent/tools/` estaba sin commitear. Rama `chore/p0-hardening`.
+Autor de commits configurado localmente como el del commit inicial; cambiarlo si
+se publica el repositorio.
+
+- Corregido un bug real: `updateClaim` y el restablecimiento de autorización usaban
+  el `updatedAt` en milisegundos como clave del outbox, así que dos cambios en el
+  mismo milisegundo descartaban el segundo envío a Trello. Ahora el reclamo lleva
+  una revisión monótona y todas las claves la usan. Test de regresión incluido.
+- Al cerrar, el store vuelca el WAL. La base anterior tenía 959 KB de WAL sin
+  checkpoint: copiar solo el `.sqlite` habría perdido casi todo el estado.
+- `data/consorcio.sqlite` es la única base canónica. Los `consorcio N.sqlite-wal/-shm`
+  sin archivo principal se movieron a `data/archive/orphans/`. Respaldo previo en
+  `data/archive/2026-11-26-pre-p0/`.
+- Restauración real: `scripts/restore.mjs` valida, respalda y escribe con `--yes`.
+  Probado con round-trip exportar → mutar → restaurar → comparar.
+- Almacenamiento migrado de un documento JSON en una fila a una fila por entidad
+  (`entities`, `documents`, `meta`). La base existente se migró con paridad
+  verificada y la tabla anterior queda como `state_legacy`. La forma de documento
+  se reensambla en memoria, así que el dominio no cambió.
+- Verificación: `npm run check`, `npm run typecheck`, `npm test` (40/40) y
+  `npm run verify` (HTTP y navegador con base temporal) pasaron.
