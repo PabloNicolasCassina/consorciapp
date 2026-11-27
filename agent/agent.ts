@@ -1,5 +1,8 @@
 import { defineAgent } from "eve";
+import { createAIModel } from "../src/ai-config.mjs";
 
 export default defineAgent({
-  model: "google/gemini-3.8-flash",
+  defaultTools: false,
+  model: createAIModel(),
+  modelContextWindowTokens: 64000,
 });

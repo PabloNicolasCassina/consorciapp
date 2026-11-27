@@ -1,15 +1,16 @@
 import { eveChannel } from "eve/channels/eve";
-import { localDev, placeholderAuth, vercelOidc } from "eve/channels/auth";
+import type { AuthFn } from "eve/channels/auth";
+import { timingSafeEqual } from "node:crypto";
+
+const officeAuth: AuthFn<Request> = async (request) => {
+  const expected = process.env.APP_ADMIN_TOKEN;
+  const actual = request.headers.get("authorization")?.replace(/^Bearer /, "");
+  if (!expected || !actual || !process.env.EVE_OPERATOR_ID) return null;
+  const a = Buffer.from(actual), b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  return { authenticator: "consorcio-office", principalId: process.env.EVE_OPERATOR_ID, principalType: "user", attributes: {} };
+};
 
 export default eveChannel({
-  auth: [
-    // Lets the eve TUI and your Vercel deployments reach the deployed agent.
-    vercelOidc(),
-    // Open on localhost for `eve dev` and the REPL; ignored in production.
-    localDev(),
-    // This placeholder will not allow browser requests in production.
-    // Replace it with your app's auth provider, like Auth.js or Clerk,
-    // or use none() for a public demo.
-    placeholderAuth(),
-  ],
+  auth: [officeAuth],
 });

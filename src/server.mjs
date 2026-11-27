@@ -1,0 +1,144 @@
+import http from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { timingSafeEqual } from 'node:crypto';
+import { openStore, audit, now } from './store.mjs';
+import * as domain from './domain.mjs';
+import { reply, identityFor } from './assistant.mjs';
+import { integrationStatus, dispatch, processOutbox, pollGmail, validSignature, ingestWhatsapp, processWhatsapp, availableSlots } from './integrations.mjs';
+import { invoicePDF } from './pdf.mjs';
+import { money, cents, dateAR, integer } from './money.mjs';
+import { id } from './store.mjs';
+
+const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
+if(existsSync(resolve(root,'.env'))) process.loadEnvFile(resolve(root,'.env'));
+const store=openStore(process.env.DATABASE_PATH || resolve(root,'data/consorcio.sqlite'));
+// A process killed during a request cannot safely infer whether the provider accepted it.
+store.mutate(s=>{for(const o of s.outbox)if(o.status==='sending'){o.status='uncertain';o.error='El proceso se reinició durante el envío. Verificá el servicio antes de reintentar.';}for(const i of s.inbox)if(i.channel==='whatsapp' && i.status==='processing'){i.status='failed';i.error='El servidor se reinició durante el procesamiento. Revisá el registro antes de reintentar.';}});
+const port=Number(process.env.PORT || 3210);
+const safeEqual=(a,b)=>{const x=Buffer.from(a || ''),y=Buffer.from(b || '');return x.length===y.length && timingSafeEqual(x,y);};
+function send(res,status,body,type='application/json') {
+  res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"});res.end(type==='application/json'?JSON.stringify(body):body);
+}
+async function rawBody(req){let body=Buffer.alloc(0);for await(const part of req){body=Buffer.concat([body,part]);if(body.length>2_100_000)throw new Error('Solicitud demasiado grande');}return body;}
+const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const server=http.createServer(async(req,res)=>{
+  try{
+    const url=new URL(req.url,'http://localhost');const path=url.pathname;
+    const requestHost=(req.headers.host || '').split(':')[0];
+    const localHost=['localhost','127.0.0.1','[::1]'].includes(requestHost);
+    const publicWebhook=path==='/webhooks/whatsapp';
+    const portal=path.startsWith('/boletas/');
+    if(!localHost && !publicWebhook && !portal && !process.env.APP_ADMIN_TOKEN)return send(res,403,{error:'El panel remoto requiere APP_ADMIN_TOKEN'});
+    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}` && req.headers.origin!==`https://${req.headers.host}`)return send(res,403,{error:'Origen no autorizado'});
+    if(publicWebhook){
+      if(req.method==='GET'){
+        if(process.env.WHATSAPP_VERIFY_TOKEN && url.searchParams.get('hub.mode')==='subscribe' && safeEqual(url.searchParams.get('hub.verify_token'),process.env.WHATSAPP_VERIFY_TOKEN))return send(res,200,url.searchParams.get('hub.challenge'),'text/plain');
+        return send(res,403,{error:'Verificación inválida'});
+      }
+      if(req.method!=='POST')return send(res,405,{error:'Método inválido'});
+      const raw=await rawBody(req);if(!validSignature(raw,req.headers['x-hub-signature-256'],process.env.WHATSAPP_APP_SECRET))return send(res,403,{error:'Firma inválida'});
+      const payload=JSON.parse(raw.toString());
+      // Commit to SQLite before acknowledging. A durable inbox worker calls the model later.
+      ingestWhatsapp(store,payload);return send(res,200,{received:true});
+    }
+    if(portal){
+      const token=path.split('/')[2]?.replace(/\.pdf$/,'');const inv=store.read().invoices.find(x=>safeEqual(x.portalToken,token));
+      if(!inv)return send(res,404,'Boleta no encontrada','text/plain');
+      if(path.endsWith('.pdf'))return send(res,200,await invoicePDF(store.read(),inv.id),'application/pdf');
+      return send(res,200,`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/style.css"><title>Boleta de expensas</title><main class="portal"><div class="brand-mark">C</div><p class="eyebrow">PORTAL DE PRUEBA</p><h1>Expensas ${escape(inv.period)}</h1><p>Unidad ${escape(inv.unitId)}</p><h2>${escape(money(inv.totalCents))}</h2><p>Primer vencimiento: ${escape(inv.due1)}</p><a class="button primary" href="/boletas/${escape(token)}.pdf">Descargar boleta PDF</a><p class="muted">Documento emitido. Los pagos posteriores se consultan en cuenta corriente.</p></main></html>`,'text/html; charset=utf-8');
+    }
+    const adminToken=process.env.APP_ADMIN_TOKEN;
+    if(path==='/api/login' && req.method==='POST'){
+      const input=JSON.parse((await rawBody(req)).toString());if(!adminToken || !safeEqual(input.token,adminToken))return send(res,401,{error:'Clave inválida'});
+      res.setHeader('Set-Cookie',`consorcio_session=${encodeURIComponent(adminToken)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${req.socket.encrypted?'; Secure':''}`);return send(res,200,{ok:true});
+    }
+    const cookie=req.headers.cookie?.match(/(?:^|;\s*)consorcio_session=([^;]+)/)?.[1];
+    if(path.startsWith('/api/') && adminToken && !safeEqual(req.headers.authorization?.replace(/^Bearer /,''),adminToken) && !safeEqual(cookie?decodeURIComponent(cookie):'',adminToken))return send(res,401,{error:'Ingresá la clave de administración'});
+    if(req.method==='GET' && path==='/api/state'){
+      const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),integrations:integrationStatus(),localOnly:true});
+    }
+    if(req.method==='GET' && path==='/api/slots')return send(res,200,await availableSlots(store));
+    if(req.method==='GET' && path==='/api/backup'){res.setHeader('Content-Disposition','attachment; filename="consorcio-backup.json"');return send(res,200,{version:1,exportedAt:now(),data:store.read()});}
+    const pdfMatch=/^\/api\/invoices\/([^/]+)\.pdf$/.exec(path);
+    if(req.method==='GET' && pdfMatch)return send(res,200,await invoicePDF(store.read(),pdfMatch[1]),'application/pdf');
+    if(path.startsWith('/api/') && ['POST','PATCH'].includes(req.method)){
+      const input=JSON.parse((await rawBody(req)).toString() || '{}');const actor=input.actor || 'staff_1';
+      if(path==='/api/assistant'){
+        const identity=identityFor(store.read(),String(input.sender || ''),input.channel || 'whatsapp');
+        const result=await reply(store,identity,String(input.text || ''),{forceDemo:!!input.forceDemo});return send(res,200,result);
+      }
+      domain.requireStaff(store.read(),actor);
+      if(path==='/api/buildings')return send(res,201,store.mutate(s=>{
+        domain.requireStaff(s,actor,['admin']);if(!/^\d{2}$/.test(input.id)||s.buildings.some(b=>b.id===input.id))throw new Error('Código de consorcio inválido o existente');
+        if(!input.name?.trim()||!input.address?.trim()||!input.bankAccount?.trim()||!input.bankAlias?.trim()||s.buildings.some(b=>b.bankAccount===input.bankAccount.trim()))throw new Error('Completá los datos y usá una cuenta única por consorcio');
+        const b={id:input.id,name:input.name.trim().slice(0,100),address:input.address.trim().slice(0,200),bankAccount:input.bankAccount.trim().slice(0,100),bankAlias:input.bankAlias.trim().slice(0,100),surchargeBps:integer(cents(input.surcharge),0,10000)};s.buildings.push(b);audit(s,'Consorcio creado',b.id,actor);return b;
+      }));
+      if(path==='/api/units')return send(res,201,store.mutate(s=>{
+        domain.requireStaff(s,actor,['admin']);const unitId=`${input.buildingId}${input.code}`;if(!s.buildings.some(b=>b.id===input.buildingId)||!/^\d{2}$/.test(input.code)||s.units.some(u=>u.id===unitId))throw new Error('Consorcio o código de unidad inválido');
+        if(!input.name?.trim()||!input.owner?.trim()||!input.transferAlias?.trim()||!/^\d{10,15}$/.test(input.phone || '')||!/^[^\s<>\r\n]+@[^\s<>\r\n]+\.[^\s<>\r\n]+$/.test(input.email || ''))throw new Error('Completá los datos de contacto y la referencia');
+        const u={id:unitId,buildingId:input.buildingId,code:input.code,name:input.name.slice(0,100),owner:input.owner.slice(0,100),phone:input.phone,email:input.email,shareBps:integer(cents(input.share),0,10000),transferAlias:input.transferAlias.slice(0,100),aliasVerified:false,payerId:''};s.units.push(u);audit(s,'Unidad creada',u.id,actor);return u;
+      }));
+      if(path==='/api/staff')return send(res,201,store.mutate(s=>{
+        domain.requireStaff(s,actor,['admin']);if(!input.name?.trim()||!/^\d{10,15}$/.test(input.phone || '')||!['admin','accountant','operator'].includes(input.role)||s.staff.some(x=>x.phone===input.phone))throw new Error('Nombre, número o función inválidos');
+        const staff={id:id('staff'),name:input.name.trim().slice(0,100),phone:input.phone,role:input.role,active:true};s.staff.push(staff);audit(s,'Persona autorizada agregada',staff.name,actor);return staff;
+      }));
+      if(path==='/api/adjustments')return send(res,201,store.mutate(s=>{
+        domain.requireStaff(s,actor,['admin','accountant']);if(!s.units.some(u=>u.id===input.unitId)||String(input.description||'').trim().length<10)throw new Error('Seleccioná unidad y explicá el motivo del ajuste');
+        const amount=cents(input.amount);if(!amount)throw new Error('El ajuste no puede ser cero');const entry={id:id('ledger'),unitId:input.unitId,period:dateAR().slice(0,7),date:dateAR(),type:'adjustment',amount,description:input.description.trim().slice(0,300),approvedBy:actor};s.ledger.push(entry);audit(s,'Ajuste contable registrado',`${input.unitId} · ${money(amount)} · ${entry.description}`,actor);return entry;
+      }));
+      if(path==='/api/claims')return send(res,201,store.mutate(s=>domain.createClaim(s,input,actor)));
+      const claimMatch=/^\/api\/claims\/([^/]+)$/.exec(path);if(claimMatch)return send(res,200,store.mutate(s=>domain.updateClaim(s,claimMatch[1],input,actor)));
+      if(path==='/api/approvals')return send(res,201,store.mutate(s=>domain.requestApproval(s,input.claimId,input.providerId,actor)));
+      if(path==='/api/approvals/decide')return send(res,200,store.mutate(s=>domain.decideApproval(s,input.id,input.decision,actor)));
+      if(path==='/api/appointments'){
+        if(!(await availableSlots(store)).slots.some(x=>x.start===input.start))throw new Error('El horario ya no está disponible');
+        return send(res,201,store.mutate(s=>domain.bookAppointment(s,input,actor)));
+      }
+      if(path==='/api/payments/import')return send(res,200,store.mutate(s=>domain.importPayments(s,input,actor)));
+      if(path==='/api/payments/post')return send(res,200,store.mutate(s=>domain.postPayment(s,input.id,input.unitId,actor)));
+      if(path==='/api/payments/reconcile')return send(res,200,store.mutate(s=>domain.reconcileExact(s,input.buildingId,actor)));
+      if(path==='/api/expenses')return send(res,201,store.mutate(s=>domain.addExpense(s,input,actor)));
+      if(path==='/api/liquidations/preview'){domain.requireStaff(store.read(),actor,['admin','accountant']);return send(res,200,domain.previewLiquidation(store.read(),input));}
+      if(path==='/api/liquidations/issue')return send(res,201,store.mutate(s=>domain.issueLiquidation(s,input,actor)));
+      if(path==='/api/periods/close')return send(res,200,store.mutate(s=>domain.closePeriod(s,input.id,actor)));
+      if(path==='/api/invoices/distribute')return send(res,200,store.mutate(s=>{
+        domain.requireStaff(s,actor,['admin','accountant']);let count=0;for(const inv of s.invoices.filter(x=>`${x.buildingId}:${x.period}`===input.periodId)){domain.queue(s,'invoice_email',{invoiceId:inv.id},`invoice:${inv.id}`);count++;}if(!count)throw new Error('No hay boletas para ese período');audit(s,'Envíos de boletas preparados',`${input.periodId} · ${count}`,actor);return {queued:count};
+      }));
+      if(path==='/api/outbox/dispatch'){domain.requireStaff(store.read(),actor,['admin']);return send(res,200,await dispatch(store,input.id));}
+      if(path==='/api/outbox/retry')return send(res,200,store.mutate(s=>{
+        domain.requireStaff(s,actor,['admin']);const o=s.outbox.find(x=>x.id===input.id);if(!o || !['simulated','uncertain','blocked'].includes(o.status))throw new Error('No se puede reintentar ese envío');if(o.status==='uncertain' && input.verifiedNotSent!==true)throw new Error('Verificá primero que el servicio no haya recibido la operación');o.status='queued';delete o.error;audit(s,'Reintento preparado',o.id,actor);return o;
+      }));
+      if(path==='/api/gmail/import'){domain.requireStaff(store.read(),actor,['admin']);return send(res,200,await pollGmail(store));}
+      if(path==='/api/inbox/retry')return send(res,200,store.mutate(s=>{domain.requireStaff(s,actor,['admin']);const i=s.inbox.find(x=>x.channel==='whatsapp' && x.sourceId===input.sourceId && x.status==='failed');if(!i)throw new Error('Mensaje no disponible para reintento');i.status='queued';delete i.error;audit(s,'Procesamiento reintentado',i.sourceId,actor);return {ok:true};}));
+      if(path==='/api/inbox/resolve')return send(res,200,store.mutate(s=>{
+        const i=s.inbox.find(x=>x.sourceId===input.sourceId && x.channel===input.channel && x.status==='unidentified');if(!i)throw new Error('Mensaje no encontrado');s.inbox=s.inbox.filter(x=>x!==i);return domain.createClaim(s,{unitId:input.unitId,channel:i.channel,text:i.text,title:i.title,sender:i.sender,sourceId:i.sourceId},actor);
+      }));
+      if(path==='/api/settings')return send(res,200,store.mutate(s=>{
+        domain.requireStaff(s,actor,['admin']);
+        if(input.employeeGroupName!==undefined)s.settings.employeeGroupName=String(input.employeeGroupName).slice(0,100);
+        if(input.staffId){const staff=s.staff.find(x=>x.id===input.staffId);if(!staff)throw new Error('Empleado inexistente');const phone=String(input.phone || '').replace(/\D/g,'');if(!/^\d{10,15}$/.test(phone)||s.staff.some(x=>x.id!==staff.id && x.phone===phone))throw new Error('Número inválido o duplicado');staff.phone=phone;}
+        if(input.providerConsent!==undefined)s.providers[0].consent=!!input.providerConsent;
+        if(input.providerPhone!==undefined){const phone=String(input.providerPhone).replace(/\D/g,'');if(!/^\d{10,15}$/.test(phone))throw new Error('Número inválido');s.providers[0].phone=phone;}
+        if(input.unitId){const u=s.units.find(x=>x.id===input.unitId);if(!u)throw new Error('Unidad inexistente');if(input.aliasVerified!==undefined)u.aliasVerified=!!input.aliasVerified;if(input.transferAlias!==undefined)u.transferAlias=String(input.transferAlias).trim().slice(0,100);if(input.payerId!==undefined)u.payerId=String(input.payerId).trim().slice(0,100);if(input.share!==undefined)u.shareBps=integer(cents(input.share),0,10000);if(input.email!==undefined){if(!/^[^\s<>\r\n]+@[^\s<>\r\n]+\.[^\s<>\r\n]+$/.test(input.email))throw new Error('Email inválido');u.email=input.email;}if(input.phone!==undefined){const phone=String(input.phone).replace(/\D/g,'');if(!/^\d{10,15}$/.test(phone))throw new Error('Número inválido');u.phone=phone;}}
+        audit(s,'Configuración actualizada','Referencias, contactos o permisos',actor);return {ok:true};
+      }));
+      return send(res,404,{error:'Ruta inexistente'});
+    }
+    if(req.method==='GET'){
+      const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/fixtures/pagos.csv':'../fixtures/pagos.csv'};const file=files[path];
+      if(file){const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.csv':'text/csv; charset=utf-8'}[extname(file)];return send(res,200,readFileSync(resolve(root,'public',file)),mime);}
+    }
+    return send(res,404,{error:'No encontrado'});
+  }catch(e){
+    const text=String(e.message || '');
+    const external=/sk-or-|API key|RESOURCE_EXHAUSTED|generativelanguage|https?:\/\/|api[_-]?key=|AIza|request body|response body/i.test(text);
+    send(res,e.status || 400,{error:external?'El proveedor no completó la solicitud. Revisá la configuración y la cuota del servicio.':text || 'No se pudo completar la operación'});
+  }
+});
+const inboxTimer=setInterval(()=>{void processWhatsapp(store);},1000);inboxTimer.unref();
+server.listen(port,'127.0.0.1',()=>console.log(`Consorcio disponible en http://localhost:${port} · ${integrationStatus().aiConfigured?integrationStatus().aiLabel+' configurado':'modo de prueba sin IA'}`));
+const outboxTimer=setInterval(()=>{void processOutbox(store).catch(()=>{});},3000);outboxTimer.unref();
+function shutdown(){clearInterval(inboxTimer);clearInterval(outboxTimer);server.close(()=>{store.close();process.exit(0);});}
+process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);

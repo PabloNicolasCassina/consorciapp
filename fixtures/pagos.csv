@@ -1,0 +1,6 @@
+id;fecha;importe;pagador;identificador;alias;referencia
+DEMO-001;2026-09-08;100000,01;Lucía Gómez;PAGADOR-DEMO-01;;Expensas agosto
+DEMO-002;2026-09-09;60000,00;Martín Suárez;PAGADOR-DEMO-02;;Pago parcial
+DEMO-003;2026-09-11;100000,03;Ana Torres;;;Importe con centavos
+DEMO-004;2026-09-15;100000,00;Pedro López;;;Importe redondeado
+DEMO-005;2026-09-16;-2500,00;Banco;;;Comisión bancaria

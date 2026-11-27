@@ -1,0 +1,231 @@
+# Consorcio — primera versión local
+
+Panel para reclamos, autorizaciones, agenda, conciliación y expensas, con IA
+opcional. Incluye datos ficticios y empieza sin envíos externos reales.
+
+## Abrir
+
+Desde la carpeta del proyecto, con las dependencias ya instaladas:
+
+```sh
+npm run dev
+```
+
+Abrir **http://localhost:3210**. En Mac también se puede ejecutar
+`Iniciar.command`. Para detener: Ctrl+C. Se requiere Node 24+; el lanzador puede
+usar el runtime de Codex de esta computadora si el Node del sistema es anterior.
+En una instalación nueva: `pnpm install --frozen-lockfile`, con Node 24+.
+
+Los registros se conservan en `data/consorcio.sqlite`. Configuración permite
+exportar un respaldo JSON. Todavía no hay restauración automática del JSON.
+Para copiar SQLite, detener el servidor y respaldar la carpeta `data` completa.
+
+## Conectar OpenRouter
+
+Editar `.env` local (copiar `.env.example` si aún no existe):
+
+```dotenv
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=tu_clave
+OPENROUTER_MODEL=deepseek/deepseek-v4.1-flash
+OPENROUTER_PROVIDER=open-inference/fp4
+INTEGRATIONS_MODE=demo
+AUTO_DISPATCH=false
+```
+
+Reiniciar la aplicación. El panel indicará “OpenRouter configurado”. La clave
+se lee solo en el servidor y `.env` está excluido de Git. La ruta acepta
+únicamente el endpoint indicado y desactiva proveedores alternativos. Si no
+está disponible, se informa el error; no se cambia de proveedor silenciosamente.
+El razonamiento extendido está desactivado para esta prueba. El agente puede
+demorar hasta 90 segundos por turno. Los saldos, movimientos e identificadores
+de boletas consultados se presentan directamente desde los datos del sistema,
+con importes ya formateados en pesos.
+
+La IA procesa mensajes y puede usar las herramientas autorizadas aunque los
+envíos de WhatsApp, Gmail, Trello y Calendar sigan simulados. “Configurado”
+indica que existe una clave; la disponibilidad se comprueba al hacer una consulta.
+Usar datos ficticios durante las pruebas. Una llamada real consume saldo de
+OpenRouter. Para repetir una prueba pequeña con base temporal en memoria:
+
+```sh
+node scripts/test-openrouter.mjs --live
+```
+
+Ese comando consulta una cuenta y registra un reclamo ficticio; no modifica la
+base del panel ni envía mensajes a clientes. Las pruebas habituales (`npm test`
+y `npm run verify`) no consumen la API.
+
+Para volver a Gemini: `AI_PROVIDER=gemini`, `GEMINI_API_KEY` y `GEMINI_MODEL`.
+Con `AI_PROVIDER=demo`, o sin la clave del proveedor seleccionado, el chat usa
+reglas para probar reclamos, saldos y horarios, sin comprensión general del lenguaje.
+
+## Probar un reclamo y la autorización
+
+1. Abrir Probar asistente y seleccionar Cliente · 3001.
+2. Escribir “Hay una inundación en el baño de mi departamento”.
+3. Se registra el reclamo, se prepara la sincronización con Trello y se genera
+   una solicitud para contactar al plomero, sin autorizar gastos ni trabajos.
+4. En Autorizaciones, copiar la solicitud y pegarla en el grupo de empleados.
+   **La entrega al grupo es manual; no se implementó una conexión oficial al grupo.**
+5. Como Administración, aprobar desde el panel. También se puede simular su
+   número y escribir `AUTORIZAR approval_...` con el código exacto.
+6. El contacto al proveedor queda en Configuración → Bandeja de salida.
+   Simular envío no contacta ningún servicio. Las solicitudes vencen a las 24 h
+   y una segunda respuesta no genera otro contacto.
+
+Los clientes solo consultan su propia unidad. Los incidentes críticos requieren
+atención humana; no se resuelven asignándoles una cita automática.
+
+## Probar pagos y expensas
+
+1. Seleccionar Porres y abrir Conciliación → Importar extracto → Usar extracto
+   de ejemplo. Incluye cuatro ingresos y un débito omitido como pago.
+2. Imputar coincidencias verificadas: se asocian los dos pagadores conocidos.
+3. Revisar los otros movimientos y asignarlos a 3003 y 3004 respectivamente.
+4. Consultar las cuentas en Unidades, incluido el saldo de un pago parcial.
+5. En Expensas, cerrar agosto 2026 (corte de ejemplo: 20/09/2026).
+6. Cargar gastos de septiembre, p. ej. mantenimiento por $380.000.
+7. Preparar liquidación con dos vencimientos futuros; revisar y aprobar.
+8. Descargar los PDFs y abrir los enlaces del portal local.
+9. Preparar correos genera una entrada por boleta en la bandeja de salida.
+   AUTO_DISPATCH=false conserva la ejecución manual de cada envío.
+
+Una boleta emitida conserva los valores de emisión. Los pagos posteriores se
+reflejan en la cuenta corriente, sin modificar silenciosamente ese documento.
+
+## Extracto bancario
+
+CSV UTF-8; columnas id, fecha e importe obligatorias:
+
+```csv
+id;fecha;importe;pagador;identificador;alias;referencia
+MOV-001;2026-09-08;100000,01;Lucía Gómez;PAGADOR-DEMO-01;;Expensas
+```
+
+- id: referencia bancaria estable y única dentro del consorcio, para deduplicar.
+- fecha: acreditación YYYY-MM-DD.
+- importe: pesos con hasta dos decimales; admite 100.000,01 o 100000.01.
+- identificador: dato bancario del pagador previamente asociado a una unidad.
+- alias: referencia de destino que realmente aparezca en el extracto. Solo se
+  usa como coincidencia verificada cuando identifica exclusivamente esa unidad.
+
+También se acepta CSV separado por comas, entrecomillando campos que contengan
+comas. El archivo específico del banco debe adaptarse al esquema. No se usan
+comprobantes enviados por vecinos como confirmación bancaria de acreditación.
+
+Centavos e importe sin identidad suficiente son sugerencias para revisar.
+Todavía falta comprobar qué identificador entrega el banco para los alias por
+unidad informados por la administración. El nombre del pagador solo no prueba
+una asociación nueva.
+
+## Reglas contables de prueba
+
+- Importes enteros en centavos y prorrateo por restos mayores.
+- Centavos identificadores conservados en ambos vencimientos; diferencias
+  registradas como ajuste explícito. No se inventa un importe a pagar cuando el
+  crédito cubre el cargo.
+- Recargo propuesto: porcentaje configurado sobre el saldo impago al primer
+  vencimiento. Se recalcula en períodos abiertos al cargar pagos anteriores;
+  no depende del orden en que se importen.
+- El cierre exige superar el segundo vencimiento y resolver los ingresos
+  pendientes anteriores al corte. Guarda un snapshot de saldos.
+- No se imputan pagos retroactivamente a un cierre. Las correcciones requieren
+  ajustes revisados con motivo y fecha actual.
+- La nueva emisión exige cerrar el período anterior, revisar pagos relevantes
+  pendientes y que los porcentajes sumen 100%.
+
+El contador debe validar recargos, imputaciones, ajustes y cortes antes de usar
+datos reales. V1 usa una participación general por unidad; no incluye gastos
+particulares, múltiples categorías de prorrateo ni contabilidad fiscal.
+
+## Integraciones reales
+
+Configurar secretos en `.env`, cambiar INTEGRATIONS_MODE=live y reiniciar.
+Con AUTO_DISPATCH=false cada envío se ejecuta desde el panel, salvo los
+servicios con automatización propia. Para habilitar solo Trello, configurar
+TRELLO_MODE=live y TRELLO_AUTO_DISPATCH=true. El resto conserva el modo general.
+AUTO_DISPATCH=true procesa todos los servicios: no activarlo con destinatarios
+de ejemplo.
+
+| Servicio | Variables | Implementado |
+| --- | --- | --- |
+| Trello | TRELLO_KEY, TRELLO_TOKEN, TRELLO_LIST_ID; TRELLO_LIST_IDS y TRELLO_PRIORITY_LABEL_IDS opcionales | Crear y actualizar tarjetas, moverlas por estado y etiquetar prioridad. |
+| Gmail | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, GMAIL_QUERY | Importar etiqueta por páginas, actualizar reclamos del mismo hilo/remitente, enviar PDFs. |
+| Calendar | OAuth + GOOGLE_CALENDAR_ID | Freebusy y eventos con ID determinista. |
+| WhatsApp Business | WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN | Webhook HMAC, recepción durable y mensajes individuales. |
+| Grupo de empleados | Nombre en Configuración | Solicitud copiable, entrega manual. |
+| Web existente | Pendiente | Se incluye un portal local; no publica en la web actual. |
+
+El tablero **Consorcios** está preparado con Nuevos, Espera autorización,
+En atención, Espera al cliente y Resueltos. Las etiquetas indican prioridad
+normal, alta o crítica. Cada tarjeta identifica código REC, consorcio, unidad,
+canal y responsable; conserva el relato y sus ampliaciones.
+
+Los IDs de las cinco listas y las tres etiquetas se guardan en `.env` como
+`TRELLO_LIST_IDS` y `TRELLO_PRIORITY_LABEL_IDS` (JSON), junto con
+`TRELLO_BOARD_ID`. Al ejecutar un envío, la tarjeta se crea o actualiza en la
+lista correspondiente al estado actual. Los cambios de prioridad conservan
+otras etiquetas agregadas manualmente. La resolución de una autorización
+también prepara la actualización de Trello.
+
+La sincronización es **app → Trello**: mover una tarjeta directamente en Trello
+todavía no cambia el estado en la app. Con `TRELLO_MODE=demo`, las columnas están listas pero no se publican reclamos
+reales. Con `TRELLO_MODE=live` y `TRELLO_AUTO_DISPATCH=true`, los reclamos se
+publican y actualizan automáticamente aunque el modo general siga en demo. Para preparar la
+estructura en otro tablero, `node scripts/prepare-trello.mjs ID_TABLERO`
+muestra el destino y `--apply` aplica los cambios y guarda el mapeo local.
+
+Google requiere habilitar APIs y autorizar un cliente OAuth. V1 recibe un refresh
+token configurado; no incluye un asistente de conexión en el navegador. Scopes
+típicos: gmail.readonly, gmail.send, calendar.events y calendar.freebusy. La
+verificación de Google para una aplicación pública es una etapa aparte.
+
+WhatsApp recibe en `/webhooks/whatsapp`, que necesita un endpoint HTTPS externo
+para que Meta lo alcance. El mensaje se guarda antes del ACK y se procesa luego.
+Los fallos quedan visibles para revisión. Audios y otros adjuntos son manuales.
+Fuera de la ventana de atención se necesita WHATSAPP_NOTIFICATION_TEMPLATE: una
+plantilla aprobada con un parámetro de texto en el cuerpo. El proveedor requiere
+consentimiento registrado además de la aprobación de la intervención.
+
+Los envíos de resultado incierto no se repiten automáticamente: comprobar el
+servicio externo antes de reintentar. No se verificaron servicios reales sin
+credenciales; las pruebas de adaptadores usan mocks.
+
+## Acceso y operación
+
+| Rol | Permisos |
+| --- | --- |
+| Cliente identificado | Su cuenta, reclamos y citas. |
+| Operaciones | Reclamos, agenda y solicitudes de autorización. |
+| Contaduría | Pagos, gastos, cuentas y liquidaciones. |
+| Administración | Aprobaciones, configuración y las operaciones anteriores. |
+
+El selector de rol y el selector de cliente son simuladores de la consola de
+administración, no un login multiusuario. En WhatsApp real la identidad proviene
+del remitente validado. Definir APP_ADMIN_TOKEN antes de usar un túnel/proxy.
+Un despliegue público requiere autenticación individual, sesiones revocables y
+políticas de datos. Quien posee un enlace de boleta puede descargarla; todavía
+no hay portal de vecinos con login.
+
+## Desarrollo
+
+```sh
+npm run check       # Sintaxis
+npm run typecheck   # Canal y herramientas eve
+npm test            # Dominio, persistencia y adaptadores con mocks
+npm run build       # Compilar superficie eve interna
+npm run verify      # HTTP y navegador, base temporal y sin envíos reales
+```
+
+La prueba de navegador usa Playwright del runtime de Codex y Chrome instalado.
+En otra computadora debe ajustarse la ruta en scripts/verify.mjs. Las capturas y
+boletas de QA se guardan en test-results, fuera de Git.
+
+El panel usa Node y SQLite. `npm run agent:dev` inicia una superficie eve interna
+adicional con herramientas de consulta y bearer token. Requiere GEMINI_API_KEY,
+APP_ADMIN_TOKEN y EVE_OPERATOR_ID. No expone shell, archivos ni pagos.
+
+El estado se guarda como documento transaccional en SQLite: adecuado para la
+prueba local, no para múltiples réplicas o gran volumen. Producción requiere
+tablas relacionales, autenticación, backup/restauración y revisión contable.

@@ -1,0 +1,167 @@
+# Estado actual — 18 de octubre de 2026
+
+## Primera versión local terminada
+
+Proyecto: /Users/nico/Documents/emprendimiento/consorcio
+Abrir: http://localhost:3210
+Lanzar: npm run dev o Iniciar.command. Detener: Ctrl+C.
+Guía completa: docs/GUIA.md.
+
+El usuario pidió construir un bot para administración de consorcios, con
+reclamos por WhatsApp y Gmail, Trello, Calendar, personal autorizado, aprobación
+al grupo de empleados antes de contactar al plomero y conciliación/expensas.
+Eligió probar OpenRouter con DeepSeek V4.1 Flash por open-inference/fp4.
+La clave está configurada solo en .env local; nunca imprimirla ni copiarla.
+
+## Implementado
+
+- Panel responsive y simulador como cliente o empleado.
+- OpenRouter mediante AI SDK, con proveedor fijo y sin fallback; Gemini opcional.
+- Sin clave o con AI_PROVIDER=demo, respuestas por reglas explícitas.
+- Reclamos, prioridad, actualización por origen/hilo y permisos por identidad.
+- Incidentes de agua preparan una solicitud de contacto al plomero.
+- Autorización administrativa única, con vencimiento; no autoriza gastos.
+- Mensaje copiable al grupo: entrega manual, sin fingir soporte oficial.
+- Adaptadores para Trello, Gmail OAuth, Calendar freebusy/eventos y WhatsApp HMAC.
+- Recepción durable de WhatsApp antes del ACK, worker y fallos revisables.
+- Bandeja de salida: pendiente, simulado, bloqueado, incierto y confirmado.
+- Conciliación CSV, referencias verificadas, sugerencias por centavos, parciales,
+  duplicados y movimientos sin identificar.
+- Cuentas corrientes, prorrateo, ajustes explícitos, recargos de prueba, cierre
+  auditado, boletas PDF, correos preparados y portal local por token.
+- Altas de consorcios/unidades/empleados, configuración y respaldo JSON.
+- SQLite persistente y superficie eve interna protegida, sin herramientas de
+  shell/archivos/pagos. Sandbox JS local para compilar sin contenedores pagos.
+
+## Verificación
+
+- npm run check: pasó.
+- npm run typecheck: pasó; corregido attributes del autenticador.
+- npm test: 25 pruebas pasaron (incluye ruta OpenRouter y formato monetario).
+- npm run verify: pasó HTTP y navegador con base temporal; escritorio, móvil,
+  formulario -> API -> registro visible, chat y navegación sin errores JS.
+- npm run build: compilación eve verificada; revisar resultado del último build
+  si esta conversación se interrumpe justo durante su ejecución.
+- Boleta PDF renderizada e inspeccionada. Poppler en este Mac necesita un
+  fontconfig local que señale /System/Library/Fonts/Supplemental.
+- Se corrigió recargo que dependía del orden de carga, paginación Gmail, ACK
+  de WhatsApp, agenda del modelo y desborde móvil.
+- Capturas/PDF de QA: test-results (ignorados en Git).
+
+## Configuración y límites
+
+.env existe con permisos 600 y está ignorado por Git; nunca imprimirlo.
+AI_PROVIDER=openrouter, OPENROUTER_MODEL=deepseek/deepseek-v4.1-flash,
+OPENROUTER_PROVIDER=open-inference/fp4. La clave fue validada (HTTP 200).
+La primera prueba conversacional agotó 45 s; timeout aumentado a 90 s.
+Prueba real con herramientas exitosa: consulta de cuenta y registro de reclamo,
+4 llamadas a OpenInference, costo informado USD 0,0003175048.
+Se detectó confusión entre centavos y pesos: se corrigió la herramienta para
+entregar importes formateados y la respuesta contable se renderiza en servidor,
+incluidos identificadores de boleta. Reprueba de saldo formateado exitosa
+(USD 0,0001197232); comprobación final del render determinista exitosa
+(USD 0,0001315432), saldo $100.000,01 e identificador FAC-202608-3001 correctos.
+Las llamadas exitosas registradas sumaron USD 0,0005687712, sin incluir el
+intento que agotó el timeout (su costo no fue recuperado).
+Servidor local reiniciado y activo con la corrección.
+La prueba usa una base en memoria y solo datos ficticios.
+INTEGRATIONS_MODE=demo, AUTO_DISPATCH=false; ningún envío real realizado.
+
+Grupos de WhatsApp: compatibilidad oficial del grupo real pendiente; entrega
+manual. La web actual no está conectada: se entrega portal local. Falta un
+extracto real para confirmar referencias por unidad/alias del mismo consorcio.
+La regla contable propuesta necesita revisión del contador. No hay categorías
+particulares de expensas ni contabilidad fiscal.
+
+El panel es una consola administrativa local con simulación de roles, no un
+login multiusuario de producción. APP_ADMIN_TOKEN debe configurarse antes de
+exponer por túnel/proxy. Faltan OAuth guiado, autenticación individual, tablas
+relacionales para escalar, backup/restauración operativa y despliegue.
+
+## Siguientes pasos útiles
+
+1. Que el usuario pruebe OpenRouter desde Probar asistente.
+2. Recibir un extracto de ejemplo anonimizado y validar reglas con contador.
+3. Configurar cuentas reales y probar cada integración de forma controlada.
+4. Resolver transporte del grupo de empleados y conexión de la web existente.
+
+No hay automatizaciones, despliegues ni commits propios creados. Las pruebas
+no alteraron la base del panel: usaron bases temporales separadas.
+
+## Corrección posterior: solicitar contacto a proveedor
+
+Se reprodujo y corrigió que reutilizar una solicitud pendiente no restauraba
+el estado del reclamo cuando había vuelto manualmente a Nuevo. Ahora pasa a
+pendiente_autorizacion, registra la transición y encola actualización de Trello,
+sin duplicar la autorización ni contactar al proveedor. Una autorización ya
+aprobada conserva el estado del reclamo; el panel lo informa explícitamente.
+El botón Solicitar contacto abre el formulario; Crear solicitud confirma la
+operación. Se aclaró este paso y el resultado en el panel. Botones auxiliares
+del formulario tienen type=button explícito.
+Validado con 27 pruebas y navegador: creación, reutilización pendiente,
+contacto ya autorizado y estado visible. Base del usuario conservada.
+
+## Corrección posterior: reclamos desde Probar asistente
+
+El usuario confirmó que hablaba del simulador, no de WhatsApp real. Credenciales
+WhatsApp siguen vacías; los envíos externos permanecen demo. En las sesiones
+se comprobó que el modelo pedía verificar una unidad ya conocida y después
+respondía con el saldo en lugar de registrar la inundación.
+Se agregó contexto explícito de la unidad/consorcio verificados e instrucciones
+para registrar el problema en el mismo turno antes de pedir detalles.
+registrar_reclamo permite omitir unitId para clientes, lo vincula al verificado
+y cada turno lleva un sourceId para no duplicar por repetición de herramientas.
+Las confirmaciones de alta se renderizan desde resultados reales de herramientas
+y la respuesta incluye claims con id, unidad, estado y prioridad.
+El chat muestra Ver REC-xxxx y abre el reclamo cambiando al consorcio correcto;
+antes, reclamos creados en Torre Norte podían ocultarse al filtrar Porres.
+28 pruebas y verificación en navegador pasaron. Prueba real OpenRouter con base
+en memoria: inundación tras saldo crea al primer mensaje y ampliación conserva
+el mismo reclamo. Tercer caso de unidad 3001 también pasó sin pedir identidad
+ni unidad nuevamente. Servidor local reiniciado. Datos del panel conservados.
+Script de reproducción: node scripts/test-complaints.mjs --live (consume API).
+
+## Credenciales de Trello configuradas
+
+API key y token guardados solo en .env ignorado, permisos 600. No imprimirlos.
+Autenticación real validada (HTTP 200) y lectura de tableros/listas exitosa.
+Destino de nuevos reclamos: tablero Consorcios, lista Lista de tareas
+(TRELLO_LIST_ID=6ad5485d19b5aa3b3044a6ae). También existen En proceso y Hecho.
+INTEGRATIONS_MODE=demo y AUTO_DISPATCH=false se conservan; no se crearon ni
+modificaron tarjetas. Servidor debe recargarse tras cambios de .env.
+
+## Tablero Trello preparado (pedido explícito del usuario)
+
+Se modificó el tablero real Consorcios https://trello.com/b/Oo0qiHGr/consorcios,
+que estaba vacío. Se reutilizaron y renombraron las 3 listas originales y se
+crearon 2: Nuevos, Espera autorización, En atención, Espera al cliente, Resueltos.
+Etiquetas: Prioridad normal (verde), alta (naranja), crítica (rojo).
+Se agregó guía de uso a la descripción del tablero. No se crearon tarjetas.
+Mapeo verificado por lectura real, guardado en .env ignorado: TRELLO_BOARD_ID,
+TRELLO_LIST_IDS (JSON por estado), TRELLO_PRIORITY_LABEL_IDS (JSON por prioridad).
+TRELLO_LIST_ID conserva el ID de Nuevos para compatibilidad.
+El adaptador crea/mueve tarjetas según el estado actual y actualiza prioridad
+conservando otras etiquetas. Incluye consorcio/unidad en título y descripción.
+Resolver una aprobación también encola la actualización a En atención.
+Dirección única app → Trello; mover en Trello no actualiza la app.
+INTEGRATIONS_MODE=demo y AUTO_DISPATCH=false se conservan. Servidor reiniciado.
+30 pruebas pasaron, incluyendo ciclo de tarjeta por 5 estados con API simulada,
+y verificación HTTP/navegador completa. No se probó una publicación de reclamo
+real porque el usuario pidió preparar el tablero, no activar envíos.
+Script: node scripts/prepare-trello.mjs ID_TABLERO --apply (modifica tablero y .env).
+
+## Trello ACTIVADO por pedido explícito posterior del usuario
+
+Estado vigente (reemplaza las notas anteriores sobre Trello simulado):
+TRELLO_MODE=live, TRELLO_AUTO_DISPATCH=true. INTEGRATIONS_MODE=demo y
+AUTO_DISPATCH=false conservan WhatsApp/Gmail/Calendar simulados y manuales.
+Worker independiente procesa Trello cada 3 s, sin procesar otros servicios.
+REC-1006 publicado y verificado en el tablero/lista correctos:
+https://trello.com/c/0rqxGsyF
+Los otros pendientes de Trello (REC-1003, 1004 y 1005) también fueron confirmados.
+No se enviaron correos ni mensajes a proveedores.
+Panel informa Trello activo, automático y resto simulado; refresca pendientes
+de Trello y el asistente distingue cola automática de modo simulado.
+31 pruebas y verificación HTTP/navegador con base temporal pasaron.
+Se verificó por API la tarjeta real de REC-1006. Servidor activo con esta config.
+Respaldo al activar: data/backups/trello-activation.json, ignorado en Git.

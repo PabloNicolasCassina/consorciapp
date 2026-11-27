@@ -1,23 +1,31 @@
 {
   "name": "consorcio",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "imports": {
     "#*": "./agent/*",
     "#evals/*": "./evals/*"
   },
   "scripts": {
-    "build": "eve build",
+    "build": "node scripts/run.mjs build",
     "deploy": "eve deploy",
-    "dev": "eve dev",
+    "dev": "node scripts/run.mjs dev",
     "eval": "eve eval",
-    "start": "eve start",
-    "typecheck": "tsc"
+    "start": "node scripts/run.mjs dev",
+    "agent:dev": "node scripts/run.mjs agent",
+    "test": "node scripts/run.mjs test",
+    "check": "node scripts/run.mjs check",
+    "verify": "node scripts/run.mjs verify",
+    "typecheck": "node scripts/run.mjs typecheck"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.98",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
     "@vercel/connect": "2.5.2",
     "ai": "^7.0.137",
     "eve": "^0.80.0",
+    "just-bash": "^3.6.0",
+    "pdf-lib": "^1.17.1",
     "zod": "4.5.4"
   },
   "devDependencies": {
@@ -25,7 +33,6 @@
     "typescript": "7.0.2"
   },
   "engines": {
-    "node": "24.x"
+    "node": ">=24"
   }
-
 }

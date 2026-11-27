@@ -1,35 +1,22 @@
-# consorcio
+# Consorcio · Oficina conectada
 
-This is an [eve](https://eve.dev) agent bootstrapped with [`eve init`](https://eve.dev/docs/reference/cli#eve-init).
+Primera versión local: reclamos por WhatsApp/Gmail, autorizaciones para proveedores,
+Trello, agenda, conciliación de pagos, cuentas corrientes y boletas PDF.
 
-## Getting started
-
-First, run the development server:
-
-```bash
-eve dev
+```sh
+npm run dev
 ```
 
-The development TUI opens an interactive session where you can send messages to your agent.
+Abrir **http://localhost:3210**. En Mac también podés ejecutar `Iniciar.command`.
 
-Start by editing `agent/instructions.md` to define the agent's identity, purpose, tone, and response guidelines. Configure its model and runtime behavior in `agent/agent.ts`.
+OpenRouter se configura en `.env` con `AI_PROVIDER=openrouter` y
+`OPENROUTER_API_KEY`. Usa DeepSeek V4.1 Flash por `open-inference/fp4`,
+sin proveedores alternativos. Reiniciar tras cambiar la configuración.
+Sin clave funciona un modo de prueba por reglas. Las integraciones externas permanecen
+simuladas con `INTEGRATIONS_MODE=demo`.
 
-Add capabilities under `agent/`, including tools, connections, channels, skills, subagents, and schedules. eve reloads your changes as you work.
+Leé la [guía de uso y configuración](docs/GUIA.md) para el recorrido de prueba,
+CSV bancario, reglas contables, credenciales y límites de esta versión.
 
-## Learn more
-
-To learn more about eve, explore these resources:
-
-- [eve documentation](https://eve.dev/docs) — learn about eve's features and authoring APIs.
-- [Build an Agent tutorial](https://eve.dev/docs/tutorial/first-agent) — build and deploy an agent step by step.
-- [eve on GitHub](https://github.com/vercel/eve) — view the source and contribute.
-
-## Deploy on Vercel
-
-Deploy your agent to [Vercel](https://vercel.com) from the project root:
-
-```bash
-eve deploy
-```
-
-`eve deploy` links a Vercel project if needed and deploys the agent to production. See the [eve deployment documentation](https://eve.dev/docs/guides/deployment/vercel) for authentication, environment variables, and deployment options.
+El grupo de empleados tiene entrega manual. La web existente aún no está
+integrada. Los datos incluidos son ficticios; no es un despliegue de producción.
