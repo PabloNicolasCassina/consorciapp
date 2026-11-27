@@ -5,3 +5,13 @@
 @media(max-width:800px){.layout{grid-template-columns:72px 1fr}.sidebar{width:72px;padding:22px 10px}.brand{padding:0;justify-content:center;margin-bottom:25px}.brand-name,.brand small,.sidebar>.eyebrow,.nav .nav-label,.nav .count,.sidebar-bottom{display:none}.nav button{padding:13px;justify-content:center}.main{padding:0 18px 35px}.topbar{height:65px}.breadcrumb{font-size:11px}.status-pill{display:none}.select-building{max-width:140px;font-size:11px}.page-head{align-items:start;margin:26px 0 20px;flex-direction:column}h1{font-size:27px}.two-columns,.approval-grid,.unit-grid{grid-template-columns:1fr}.stats{gap:10px}.stat{padding:15px}.stat-value{font-size:25px}.stat-value.money{font-size:20px}.stat-top{font-size:10px}.notice{padding:13px}.notice .button{padding:7px}.integration-grid{grid-template-columns:1fr}.assistant-panel{right:10px;bottom:10px;width:min(390px,calc(100vw - 20px))}.assistant-launcher{right:18px;bottom:18px;padding:13px 16px}.period-row{align-items:start;flex-direction:column}.summary-line{gap:17px}.filters input{min-width:0;width:100%}.card-head{padding:18px}.card-body{padding:5px 18px 18px}.footer-note{padding-right:40px}.agenda-day{grid-template-columns:1fr}.form-row{grid-template-columns:1fr}}
 @media(max-width:1150px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat-foot{flex-wrap:wrap;line-height:1.6}.stat-value{overflow-wrap:anywhere}.stat-top{gap:6px}.stat-icon{flex-shrink:0}.chart-footer{gap:12px;flex-wrap:wrap}}
 @media(max-width:800px){.stat-value.money{font-size:18px}.sidebar-bottom{display:block}.sidebar-bottom .demo-note,.sidebar-bottom .profile{display:none}.sidebar-bottom .nav span{display:none}.chart-column .bar-value{font-size:8px}.card-head>div{min-width:0}.card-head{flex-wrap:wrap}.activity-time{font-size:9px}.top-tools{gap:5px}.breadcrumb{gap:5px}.select-building{max-width:125px}.main{padding-bottom:90px}}
+
+/* Modales sin formulario (cuenta corriente, código de acceso): separación y acciones que no se cortan. */
+.modal-body>*+*{margin-top:14px}
+.form-stack>*+*{margin-top:0}
+.modal-actions{flex-wrap:wrap;justify-content:flex-end;margin-top:20px}
+.head-actions{flex-wrap:wrap;justify-content:flex-end}
+.modal-actions .button{flex:0 0 auto}
+/* Foco coherente con la marca en lugar del anillo por defecto del sistema. */
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #2c614c;outline-offset:3px}
+input:focus,select:focus,textarea:focus{border-color:#8fae9f}
