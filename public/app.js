@@ -22,6 +22,27 @@ async function api(path,body,method='POST'){
   const r=await fetch(path,{method:body===undefined?'GET':method,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify({actor,...body})});
   const data=await r.json();if(!r.ok){if(r.status===401)login();throw new Error(data.error||'No se pudo completar la operación');}return data;
 }
+async function copyText(text){
+  const within=(promise,ms)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error('timeout')),ms))]);
+  // Chromium puede quedarse esperando el permiso de portapapeles: nunca dejamos
+  // el botón colgado, y solo damos por copiado lo que se puede comprobar.
+  try{ if(navigator.clipboard?.writeText){ await within(navigator.clipboard.writeText(text),900); return true; } }catch{}
+  try{
+    const area=document.createElement('textarea'); area.value=text; area.setAttribute('readonly',''); area.style.position='fixed'; area.style.top='-1000px'; document.body.appendChild(area); area.select(); area.setSelectionRange(0,text.length);
+    const ok=document.execCommand('copy'); area.remove();
+    if(!ok)return false;
+    if(navigator.clipboard?.readText){
+      try{ return (await within(navigator.clipboard.readText(),600))===text; }catch{ return false; }
+    }
+    return true;
+  }catch{ return false; }
+}
+function copyFallback(title,text){
+  $('#toast').classList.remove('visible');
+  openModal(title,`<p class="form-note">Este navegador no permitió copiar solo. El texto quedó seleccionado: usá Ctrl+C o ⌘C.</p><textarea readonly class="mono">${e(text)}</textarea>`);
+  const area=$('#modal').querySelector('textarea');
+  if(area){area.focus();area.select();}
+}
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');setTimeout(()=>$('#toast').classList.remove('visible'),4500);}
 async function refresh(){state=await api('/api/state');render();}
 function head(description,actions=''){return `<div class="page-head"><div><p class="eyebrow">${page==='home'?'VISTA GENERAL':'OFICINA CONECTADA'}</p><h1>${titles[page]}</h1><p>${description}</p></div><div class="head-actions">${actions}</div></div>`;}
@@ -129,7 +150,7 @@ document.addEventListener('click',async ev=>{
     else if(action==='approve'||action==='reject')confirmAction(action==='approve'?'Autorizar contacto':'Rechazar solicitud',action==='approve'?'Se autoriza contactar al proveedor para consultar disponibilidad. No autoriza gastos ni garantiza una visita. El mensaje quedará en la bandeja de salida.':'No se contactará al proveedor.',()=>api('/api/approvals/decide',{id:target.dataset.id,decision:action==='approve'?'approve':'reject'}));
     else if(action==='copy-approval'){
       const a=state.approvals.find(a=>a.id===target.dataset.id);const c=state.claims.find(c=>c.id===a.claimId);const text=`AUTORIZACIÓN ${a.id}\n${c.id} · Unidad ${c.unitId}\n${c.title}\n${a.scope}\nResponder: AUTORIZAR ${a.id} o RECHAZAR ${a.id}`;
-      try{await navigator.clipboard.writeText(text);toast('Mensaje copiado para pegar en el grupo');}catch{openModal('Mensaje para el grupo',`<textarea readonly>${e(text)}</textarea>`);}
+      if(await copyText(text))toast('Mensaje copiado para pegar en el grupo');else copyFallback('Mensaje para el grupo',text);
     }
     else if(action==='import-payments')importPayments();
     else if(action==='load-fixture')$('#csv-content').value=await(await fetch('/fixtures/pagos.csv')).text();
@@ -138,7 +159,7 @@ document.addEventListener('click',async ev=>{
     else if(action==='account')accountDetail(target.dataset.id);
     else if(action==='access-code')await accessCode(target.dataset.id);
     else if(action==='revoke-sessions')confirmAction('Revocar accesos del portal','Se cierran todas las sesiones abiertas de esa unidad. El PIN sigue vigente; si el vecino lo olvidó, generá un código de alta para que elija uno nuevo.',()=>api('/api/portal/revoke',{unitId:target.dataset.id}));
-    else if(action==='copy-code'){try{await navigator.clipboard.writeText(`Unidad ${target.dataset.unit} · código ${target.dataset.code} · ingresá en /portal`);toast('Código copiado para compartir');}catch{toast('Copiá el código manualmente');}}
+    else if(action==='copy-code'){const text=`Unidad ${target.dataset.unit} · código ${target.dataset.code} · ingresá en /portal`;if(await copyText(text))toast('Código copiado para compartir');else copyFallback('Código de acceso',text);}
     else if(action==='new-expense')newExpense();
     else if(action==='expense-tab'){expenseTab=target.dataset.tab;render();}
     else if(action==='new-liquidation')newLiquidation();
@@ -157,7 +178,7 @@ document.addEventListener('click',async ev=>{
     else if(action==='retry-inbox')confirmAction('Reintentar procesamiento','Revisá primero si el mensaje ya generó un reclamo o una reserva. Se conserva su identificador para evitar duplicar el reclamo.',()=>api('/api/inbox/retry',{sourceId:target.dataset.id}));
     else if(action==='prepare-reminders'){target.disabled=true;const r=await api('/api/reminders',{buildingId:building()});await refresh();toast(r.queued?`${r.queued} recordatorios preparados en la bandeja de salida`:'No hay unidades con saldo registrado');}
     else if(action==='gmail-statements'){target.disabled=true;const r=await api('/api/gmail/statements',{});await refresh();toast(`${r.imported} ingresos importados · ${r.duplicates} duplicados${r.errors.length?` · ${r.errors.length} correos con error`:''}`);}
-    else if(action==='copy-reminder'){const o=state.outbox.find(x=>x.id===target.dataset.id);try{await navigator.clipboard.writeText(o.payload.text);toast('Recordatorio copiado para enviar');}catch{openModal('Recordatorio',`<textarea readonly>${e(o.payload.text)}</textarea>`);}}
+    else if(action==='copy-reminder'){const o=state.outbox.find(x=>x.id===target.dataset.id);if(await copyText(o.payload.text))toast('Recordatorio copiado para enviar');else copyFallback('Recordatorio',o.payload.text);}
     else if(action==='gmail-import'){target.disabled=true;const r=await api('/api/gmail/import',{});await refresh();toast(`${r.imported} reclamos importados · ${r.unidentified} por identificar. ${r.note||''}`);}
     else if(action==='resolve-inbox')openModal('Asignar mensaje a unidad',`<label>Unidad<select name="unitId">${unitOptions()}</select></label><p class="form-note">Verificá el remitente y el contenido antes de asociarlo.</p>${submit('Registrar reclamo')}`,async data=>{await api('/api/inbox/resolve',{...data,sourceId:target.dataset.id,channel:target.dataset.channel});return 'Mensaje asociado y reclamo registrado';});
     else if(action==='assistant-open'){assistantOpen=true;renderAssistant();}

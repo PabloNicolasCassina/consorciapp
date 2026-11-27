@@ -145,6 +145,13 @@ try {
   await page.locator('[data-page="settings"]').first().click();
   await page.getByText('Recordatorio de pago',{exact:true}).first().waitFor();
   console.log('Navegador: los recordatorios preparados aparecen en la bandeja de salida.');
+  await page.locator('[data-page="units"]').first().click();
+  await page.getByRole('button',{name:'Cuenta corriente',exact:true}).first().click();
+  await page.getByRole('button',{name:'Código de acceso al portal',exact:true}).click();
+  await page.getByRole('button',{name:'Copiar código',exact:true}).click();
+  await page.waitForFunction(()=>{const area=document.querySelector('#modal textarea');const toast=document.querySelector('#toast');return (area && area.value.includes('/portal')) || (toast && toast.textContent.includes('copiado'));},null,{timeout:5000});
+  await page.locator('[data-action="modal-close"]').first().click();
+  console.log('Navegador: copiar el código entrega el texto o el respaldo seleccionado.');
   await page.locator('[data-page="home"]').first().click();await page.setViewportSize({width:390,height:844});await page.screenshot({path:'test-results/panel-mobile.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'La vista móvil tiene desborde horizontal');
   const residentIssued=await request('/api/access-codes',{unitId:'3002'},201);
