@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { seed, openStore } from '../src/store.mjs';
@@ -30,6 +30,16 @@ test('CSV con comillas, comas decimales y campos multilínea', () => {
   const rows=parseCSV('id,fecha,importe,pagador\n1,2026-09-08,"100.000,01","Gómez, Lucía"\n');
   assert.equal(rows[0].importe,'100.000,01'); assert.equal(rows[0].pagador,'Gómez, Lucía');
   assert.throws(()=>parseCSV('id;fecha;importe\n1;2026-09-08;"1'),/comillas/);
+});
+test('al cerrar, el WAL queda volcado en el archivo principal', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'consorcio-wal-')); const path = join(folder, 'state.db');
+  const store = openStore(path); store.mutate(s => s.settings.employeeGroupName = 'WAL'); store.close();
+  const wal = `${path}-wal`;
+  assert.equal(existsSync(wal) ? statSync(wal).size : 0, 0);
+  const reopened = openStore(path);
+  assert.equal(reopened.read().settings.employeeGroupName, 'WAL');
+  reopened.close();
+  rmSync(folder, { recursive: true, force: true });
 });
 test('dos actualizaciones seguidas generan dos envíos de Trello distintos', () => {
   const store = openStore(':memory:');

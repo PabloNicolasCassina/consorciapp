@@ -47,6 +47,6 @@ export function openStore(path) {
       try { const state = this.read(); const result = fn(state); if (result && typeof result.then === 'function') throw new Error('Las transacciones deben ser sincrónicas'); db.prepare('UPDATE state SET data=? WHERE id=1').run(JSON.stringify(state)); db.exec('COMMIT'); return result; }
       catch (e) { db.exec('ROLLBACK'); throw e; }
     },
-    close() { db.close(); }
+    close() { try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch {} db.close(); }
   };
 }
