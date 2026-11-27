@@ -11,3 +11,4 @@ dist
 !.env.example
 data/
 test-results/
+.atl/

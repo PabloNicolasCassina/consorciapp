@@ -2,7 +2,6 @@
 
 ## Primera versión local terminada
 
-Proyecto: /Users/nico/Documents/emprendimiento/consorcio
 Abrir: http://localhost:3210
 Lanzar: npm run dev o Iniciar.command. Detener: Ctrl+C.
 Guía completa: docs/GUIA.md.
@@ -132,8 +131,8 @@ modificaron tarjetas. Servidor debe recargarse tras cambios de .env.
 
 ## Tablero Trello preparado (pedido explícito del usuario)
 
-Se modificó el tablero real Consorcios https://trello.com/b/Oo0qiHGr/consorcios,
-que estaba vacío. Se reutilizaron y renombraron las 3 listas originales y se
+Se modificó el tablero real Consorcios (enlace y IDs guardados solo en la
+configuración local, fuera del repositorio), que estaba vacío. Se reutilizaron y renombraron las 3 listas originales y se
 crearon 2: Nuevos, Espera autorización, En atención, Espera al cliente, Resueltos.
 Etiquetas: Prioridad normal (verde), alta (naranja), crítica (rojo).
 Se agregó guía de uso a la descripción del tablero. No se crearon tarjetas.
@@ -156,8 +155,7 @@ Estado vigente (reemplaza las notas anteriores sobre Trello simulado):
 TRELLO_MODE=live, TRELLO_AUTO_DISPATCH=true. INTEGRATIONS_MODE=demo y
 AUTO_DISPATCH=false conservan WhatsApp/Gmail/Calendar simulados y manuales.
 Worker independiente procesa Trello cada 3 s, sin procesar otros servicios.
-REC-1006 publicado y verificado en el tablero/lista correctos:
-https://trello.com/c/0rqxGsyF
+REC-1006 publicado y verificado en el tablero y la lista correctos.
 Los otros pendientes de Trello (REC-1003, 1004 y 1005) también fueron confirmados.
 No se enviaron correos ni mensajes a proveedores.
 Panel informa Trello activo, automático y resto simulado; refresca pendientes

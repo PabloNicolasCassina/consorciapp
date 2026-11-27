@@ -37,8 +37,11 @@ try {
   const result=await request('/api/assistant',{sender:state.units[0].phone,channel:'whatsapp',text:'Quiero ver mi saldo',forceDemo:true});assert.equal(result.mode,'demo');
   console.log('HTTP: autenticación, permisos, reclamo → autorización, pagos → cierre → emisión, PDF, portal, agenda y asistente verificados.');
 
-  const require=createRequire('/Users/nico/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
-  const {chromium}=require('playwright');
+  const runtimeRequire=createRequire(`${process.env.HOME}/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json`);
+  let playwright;
+  try { playwright=createRequire(import.meta.url)('playwright'); }
+  catch { playwright=runtimeRequire('playwright'); }
+  const {chromium}=playwright;
   const chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   browser=await chromium.launch({headless:true,executablePath:existsSync(chrome)?chrome:undefined});
   const context=await browser.newContext({viewport:{width:1440,height:1050}});
