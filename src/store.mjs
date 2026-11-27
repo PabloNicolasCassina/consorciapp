@@ -90,7 +90,8 @@ function createSchema(db) {
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     used_at TEXT,
-    attempts INTEGER NOT NULL DEFAULT 0
+    attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until TEXT
   );
   CREATE TABLE IF NOT EXISTS auth_sessions (
     token_hash TEXT PRIMARY KEY,
@@ -180,6 +181,10 @@ export function openStore(path) {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');
   createSchema(db);
+  // Databases created before the temporary lockout existed gain the column in place.
+  if (!db.prepare('PRAGMA table_info(auth_codes)').all().some(column => column.name === 'locked_until')) {
+    db.exec('ALTER TABLE auth_codes ADD COLUMN locked_until TEXT');
+  }
   const migrated = migrateLegacy(db);
   const empty = !db.prepare('SELECT 1 FROM entities LIMIT 1').get() && !db.prepare('SELECT 1 FROM documents LIMIT 1').get();
   if (!migrated && empty) writeDiff(db, seed(), { entities: new Map(), documents: new Map() });

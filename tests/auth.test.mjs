@@ -29,12 +29,14 @@ test('el código vence y no sirve para otra unidad', () => {
   } finally { store.close(); }
 });
 
-test('cinco intentos fallidos anulan el código vigente', () => {
+test('cinco intentos fallidos bloquean el acceso sin anular el código', () => {
   const store = openStore(':memory:');
   try {
     const { code } = store.auth.issueCode('3001');
     for (let intento = 0; intento < 5; intento++) assert.throws(() => store.auth.redeemCode('3001', 'ZZZZZZZZZZ'), /inválido/);
-    assert.throws(() => store.auth.redeemCode('3001', code), /ya fue usado/);
+    assert.throws(() => store.auth.redeemCode('3001', code), /Demasiados intentos/);
+    const nuevo = store.auth.issueCode('3001');
+    assert.equal(store.auth.redeemCode('3001', nuevo.code), true);
   } finally { store.close(); }
 });
 

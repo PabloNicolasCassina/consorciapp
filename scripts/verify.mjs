@@ -129,6 +129,10 @@ try {
   await page.locator('[data-action="assistant-close"]').click();
   console.log('Navegador: chat → reclamo real → Ver reclamo → consorcio correcto.');
   for(const section of ['approvals','payments','units','expenses','agenda','settings']){await page.locator(`[data-page="${section}"]`).first().click();await page.locator('#page-content h1').waitFor();}
+  await page.locator('#building-select').selectOption('30');
+  await page.locator('[data-page="payments"]').first().click();
+  await page.getByText('Avisos de pago de vecinos',{exact:true}).waitFor();
+  console.log('Navegador: el aviso del portal aparece en Conciliación con su estado.');
   await page.locator('[data-page="home"]').first().click();await page.setViewportSize({width:390,height:844});await page.screenshot({path:'test-results/panel-mobile.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'La vista móvil tiene desborde horizontal');
   const residentIssued=await request('/api/access-codes',{unitId:'3002'},201);

@@ -29,7 +29,7 @@ S7 (supuesto): los códigos y sesiones viven en tablas propias y no dentro del d
 | T3 | S1, S2, S5 | inline | hecho | rutas `/api/portal/*` y `/api/access-codes`; cookie separada |
 | T4 | S3, S4 | inline | hecho | `public/portal.html`, `portal.js`, `portal.css` |
 | T5 | S1, S4 | inline | hecho | botón de código en Cuenta corriente y avisos en Conciliación |
-| T6 | todas | inline + `gentle-ai-verify` | en curso | 59 tests, check, typecheck y verify HTTP+navegador OK; falta veredicto independiente |
+| T6 | todas | inline + `gentle-ai-verify` | hecho | veredicto independiente S1–S7 los siete cumplidos; 76 tests, check, typecheck y verify HTTP+navegador OK |
 
 ## Log
 
@@ -46,3 +46,9 @@ L5 (límites del código): se agregó la colección opcional `paymentNotices`. L
 L6 (defectos encontrados durante la integración): la ruta `/api/portal` sin barra final no coincidía con el prefijo permitido y caía en el guard de administración; y `/portal` entraba en el handler de boletas por token. Ambos se corrigieron antes de cerrar y quedaron cubiertos por `npm run verify`.
 
 L7 (nota para el verificador): Node 24 obligatorio (`node:sqlite`). Este equipo tiene Node 20 en el PATH; usar `CONSORCIO_NODE` o el binario del runtime de Codex. No abrir `data/consorcio.sqlite` en escritura: es la base real.
+
+L8 (verificación independiente): S1 a S7 cumplidos, sin blockers de datos ni de permisos. Reprodujo los mensajes exactos, el cookie endurecido, el aislamiento por sesión, la idempotencia del aviso, la compatibilidad de respaldos anteriores y que `auth_*` nunca viaja en el estado.
+
+L9 (avisos del verificador y qué se hizo): F1 era una entrega falsa y se corrigió: el panel calculaba la lista de avisos pero no la renderizaba, así que ahora Conciliación muestra "Avisos de pago de vecinos" con su estado y `npm run verify` lo comprueba en el navegador. F2 y F3 se corrigieron juntos: los intentos fallidos ya no anulan el código, solo lo bloquean dos minutos, y el vecino legítimo lee "Demasiados intentos fallidos. Esperá dos minutos y volvé a intentar." en lugar de "ya fue usado". Un código nuevo desbloquea al instante.
+
+L10 (pruebas sumadas): los 17 probes del verificador quedaron como `tests/portal-security.test.mjs` (12) y `tests/portal-http.test.mjs` (5), con las dos aserciones de bloqueo adaptadas a la conducta corregida. Total 76.

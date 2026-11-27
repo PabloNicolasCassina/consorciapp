@@ -101,12 +101,14 @@ Cada unidad tiene un portal propio en `/portal`. Para habilitar el acceso:
 2. Entregar el código de unidad y el código de acceso por un canal privado.
 
 El código vence a los 15 minutos, sirve una sola vez y emitir uno nuevo anula el
-anterior. El vecino ingresa con esos dos datos y ve su saldo, sus movimientos, sus
+anterior. Cinco intentos fallidos bloquean el acceso dos minutos; el código no se
+anula y generar uno nuevo lo desbloquea en el acto. El vecino ingresa con esos dos datos y ve su saldo, sus movimientos, sus
 boletas en PDF y sus reclamos. Desde ahí puede registrar un reclamo y avisar una
 transferencia.
 
-Un aviso de pago **no acredita**: queda como pendiente de revisión y la imputación
-sigue saliendo del extracto bancario. El portal no muestra otras unidades ni
+Un aviso de pago **no acredita**: queda como pendiente de revisión en Conciliación,
+bajo "Avisos de pago de vecinos", y la imputación sigue saliendo del extracto
+bancario. El portal no muestra otras unidades ni
 permite ejecutar acciones de oficina.
 
 La sesión del vecino es independiente de `APP_ADMIN_TOKEN`: cookie `HttpOnly`,

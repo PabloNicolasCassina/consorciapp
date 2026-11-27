@@ -8,6 +8,7 @@ const CODE_LENGTH = 10;
 const CODE_MINUTES = 15;
 const SESSION_HOURS = 12;
 const MAX_ATTEMPTS = 5;
+const LOCK_MINUTES = 2;
 
 const digest = value => createHash('sha256').update(String(value)).digest('hex');
 const iso = milliseconds => new Date(milliseconds).toISOString();
@@ -24,11 +25,14 @@ export function normalizeCode(value) {
 }
 
 export function createAuth(db) {
+  const activeCode = unitId => db.prepare('SELECT * FROM auth_codes WHERE unit_id=? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1').get(unitId);
+  // A wrong guess must never destroy a legitimate code: a burst of failures only
+  // locks that unit for a couple of minutes, and issuing a new code clears it.
   const registerFailure = unitId => {
-    const active = db.prepare('SELECT * FROM auth_codes WHERE unit_id=? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1').get(unitId);
+    const active = activeCode(unitId);
     if (!active) return;
     const attempts = active.attempts + 1;
-    if (attempts >= MAX_ATTEMPTS) db.prepare('UPDATE auth_codes SET attempts=?, used_at=? WHERE id=?').run(attempts, now(), active.id);
+    if (attempts >= MAX_ATTEMPTS) db.prepare('UPDATE auth_codes SET attempts=0, locked_until=? WHERE id=?').run(iso(Date.now() + LOCK_MINUTES * 60000), active.id);
     else db.prepare('UPDATE auth_codes SET attempts=? WHERE id=?').run(attempts, active.id);
   };
 
@@ -40,11 +44,13 @@ export function createAuth(db) {
       const expiresAt = iso(created + minutes * 60000);
       const rowId = id('code');
       db.prepare('UPDATE auth_codes SET used_at=? WHERE unit_id=? AND used_at IS NULL').run(createdAt, unitId);
-      db.prepare('INSERT INTO auth_codes (id, unit_id, code_hash, created_at, expires_at, used_at, attempts) VALUES (?,?,?,?,?,NULL,0)').run(rowId, unitId, digest(code), createdAt, expiresAt);
+      db.prepare('INSERT INTO auth_codes (id, unit_id, code_hash, created_at, expires_at, used_at, attempts, locked_until) VALUES (?,?,?,?,?,NULL,0,NULL)').run(rowId, unitId, digest(code), createdAt, expiresAt);
       return { code, expiresAt, minutes };
     },
 
     redeemCode(unitId, code) {
+      const active = activeCode(unitId);
+      if (active?.locked_until && active.locked_until > now()) throw new Error('Demasiados intentos fallidos. Esperá dos minutos y volvé a intentar.');
       const clean = normalizeCode(code);
       const row = clean ? db.prepare('SELECT * FROM auth_codes WHERE code_hash=?').get(digest(clean)) : undefined;
       if (!row || row.unit_id !== unitId) {
