@@ -95,27 +95,50 @@ atención humana; no se resuelven asignándoles una cita automática.
 
 ## Portal del vecino
 
-Cada unidad tiene un portal propio en `/portal`. Para habilitar el acceso:
+Cada unidad tiene un portal propio en `/portal`. El acceso tiene dos niveles:
 
-1. En Unidades, abrir Cuenta corriente y pulsar **Código de acceso al portal**.
-2. Entregar el código de unidad y el código de acceso por un canal privado.
+- **Alta**: un código de un solo uso que genera la administración en Unidades →
+  Cuenta corriente → **Código de acceso al portal**. Vence a los 15 minutos.
+- **Uso habitual**: un PIN de 6 dígitos que el vecino elige en ese mismo paso. Desde
+  ahí entra con su unidad y el PIN, sin molestar a la oficina.
 
-El código vence a los 15 minutos, sirve una sola vez y emitir uno nuevo anula el
-anterior. Cinco intentos fallidos bloquean el acceso dos minutos; el código no se
-anula y generar uno nuevo lo desbloquea en el acto. El vecino ingresa con esos dos datos y ve su saldo, sus movimientos, sus
-boletas en PDF y sus reclamos. Desde ahí puede registrar un reclamo y avisar una
-transferencia.
+Si olvida el PIN, la administración genera un código de alta nuevo y el vecino elige
+otro en la misma pantalla. El código no se consume si el PIN elegido es inválido
+(menos de 6 dígitos o predecible como 123456).
 
-Un aviso de pago **no acredita**: queda como pendiente de revisión en Conciliación,
-bajo "Avisos de pago de vecinos", y la imputación sigue saliendo del extracto
-bancario. El portal no muestra otras unidades ni
-permite ejecutar acciones de oficina.
+Cinco intentos fallidos bloquean el acceso dos minutos; ni el PIN ni el código se
+borran. En el panel, la cuenta corriente muestra **si la unidad tiene PIN y el último
+acceso**, y permite **Revocar sesiones**: cierra todos los dispositivos abiertos sin
+tocar el PIN.
 
-La sesión del vecino es independiente de `APP_ADMIN_TOKEN`: cookie `HttpOnly`,
-`SameSite=Strict`, token aleatorio guardado como hash, 12 horas de duración y botón
-Salir. Códigos y sesiones viven en tablas aparte (`auth_codes`, `auth_sessions`) y
-no aparecen en el panel ni en el respaldo JSON. La entrega del código es manual
-porque WhatsApp y Gmail siguen en modo demo.
+La sesión dura 30 días y se renueva sola al usarla, así que un vecino que entra cada
+tanto no vuelve a loguearse. Es una cookie `HttpOnly`, `SameSite=Strict`, con el
+token guardado como hash, y se puede cerrar desde el portal con **Salir**. Códigos,
+PIN y sesiones viven en tablas aparte (`auth_codes`, `auth_credentials`,
+`auth_sessions`) y no aparecen en el panel ni en el respaldo JSON.
+
+El portal muestra solo la unidad de la sesión: saldo, movimientos, boletas en PDF y
+reclamos. Permite registrar un reclamo y avisar una transferencia. **El aviso no
+acredita**: queda pendiente de revisión en Conciliación, bajo "Avisos de pago de
+vecinos", y la imputación sigue saliendo del extracto.
+
+La entrega del código es manual porque WhatsApp y Gmail siguen en modo demo.
+
+### Alternativa documentada: link mágico (no implementada)
+
+Cuando WhatsApp esté en modo real, el PIN se puede reemplazar por un enlace de un
+solo uso enviado al teléfono verificado de la unidad:
+
+1. El vecino escribe su código de unidad.
+2. El sistema le manda por WhatsApp un enlace con token de un solo uso, válido 10
+   minutos.
+3. Al abrirlo, entra directo y el dispositivo queda con la misma sesión de 30 días.
+
+Ventajas: no hay nada que recordar ni que tipear, y el alta se resuelve solo. Costo:
+depende de un canal de entrega real y de que el número esté verificado; si WhatsApp
+falla, el vecino no puede entrar. El PIN funciona hoy sin esa dependencia, así que
+conviene conservarlo como respaldo aunque se agregue el enlace. En ambos casos la
+sesión, la revocación y el alcance por unidad no cambian.
 
 ## Probar pagos y expensas
 

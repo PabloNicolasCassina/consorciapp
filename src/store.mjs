@@ -100,7 +100,17 @@ function createSchema(db) {
     expires_at TEXT NOT NULL,
     revoked_at TEXT
   );
-  CREATE INDEX IF NOT EXISTS auth_codes_unit ON auth_codes(unit_id);`);
+  CREATE INDEX IF NOT EXISTS auth_codes_unit ON auth_codes(unit_id);
+  CREATE TABLE IF NOT EXISTS auth_credentials (
+    unit_id TEXT PRIMARY KEY,
+    salt TEXT NOT NULL,
+    pin_hash TEXT NOT NULL,
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_login_at TEXT
+  );`);
 }
 
 function readRaw(db) {

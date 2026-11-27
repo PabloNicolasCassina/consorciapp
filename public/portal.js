@@ -32,9 +32,10 @@ function renderLogin() {
     ${notice()}
     <form class="card" id="login">
       <label>Código de unidad<input name="unitId" inputmode="numeric" placeholder="3001" required></label>
-      <label>Código de acceso<input name="code" autocapitalize="characters" autocomplete="one-time-code" placeholder="ABCD2EFG34" required></label>
+      <label>PIN de 6 dígitos<input name="pin" inputmode="numeric" autocomplete="current-password" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" required></label>
+      <label>Código de alta (opcional)<input name="code" autocapitalize="characters" autocomplete="one-time-code" placeholder="ABCD2EFG34"></label>
       <div class="actions"><button type="submit">Ingresar</button></div>
-      <p class="note">Si el código venció, la administración puede generar uno nuevo.</p>
+      <p class="note">El código de alta lo usás solo la primera vez o si olvidaste el PIN: en ese mismo paso elegís uno nuevo. La sesión dura 30 días en este dispositivo.</p>
     </form>`;
   document.getElementById('login').onsubmit = async event => {
     event.preventDefault();
@@ -42,7 +43,8 @@ function renderLogin() {
     const button = event.target.querySelector('button');
     button.disabled = true;
     try {
-      await request('/api/portal/login', { unitId: String(form.get('unitId')).trim(), code: String(form.get('code')) });
+      const code = String(form.get('code') || '').trim();
+      await request('/api/portal/login', { unitId: String(form.get('unitId')).trim(), pin: String(form.get('pin')), ...(code ? { code } : {}) });
       message = { type: 'ok', text: '' };
       await load();
     } catch (error) {

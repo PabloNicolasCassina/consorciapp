@@ -39,7 +39,7 @@ try {
   assert.equal((await fetch(base+'/api/portal')).status,401,'el portal exige sesión propia');
   const issued=await request('/api/access-codes',{unitId:'3001'},201);assert.match(issued.code,/^[A-Z2-9]{10}$/);
   const wrongLogin=await fetch(base+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unitId:'3001',code:'ZZZZZZZZZZ'})});assert.equal(wrongLogin.status,401);
-  const login=await fetch(base+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unitId:'3001',code:issued.code})});
+  const login=await fetch(base+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unitId:'3001',pin:'482915',code:issued.code})});
   assert.equal(login.status,200);
   const setCookies=typeof login.headers.getSetCookie==='function'?login.headers.getSetCookie():[login.headers.get('set-cookie')];
   const residentCookie=setCookies.filter(Boolean).map(value=>value.split(';')[0]).find(value=>value.startsWith('consorcio_vecino='));
@@ -48,7 +48,8 @@ try {
   assert.equal(portalState.unit.id,'3001');
   assert.ok(portalState.invoices.every(invoice=>invoice.id.endsWith('3001')),'solo boletas de la unidad');
   assert.equal((await fetch(base+'/api/state',{headers:{Cookie:residentCookie}})).status,401,'la cookie del vecino no abre la oficina');
-  const reused=await fetch(base+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unitId:'3001',code:issued.code})});assert.equal(reused.status,401,'el código es de un solo uso');
+  const reused=await fetch(base+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unitId:'3001',pin:'482915',code:issued.code})});assert.equal(reused.status,401,'el código es de un solo uso');
+  const pinLogin=await fetch(base+'/api/portal/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unitId:'3001',pin:'482915'})});assert.equal(pinLogin.status,200,'el PIN alcanza para volver a entrar');
   const paymentsBefore=(await request('/api/state')).payments.length;
   const residentClaim=await (await fetch(base+'/api/portal/claims',{method:'POST',headers:{'Content-Type':'application/json',Cookie:residentCookie},body:JSON.stringify({unitId:'3002',text:'Pérdida de agua bajo la pileta de la cocina'})})).json();
   const residentClaimStored=(await request('/api/state')).claims.find(claim=>claim.id===residentClaim.id);
@@ -152,6 +153,7 @@ try {
   await residentPage.goto(base+'/portal');
   await residentPage.getByRole('heading',{name:'Entrá a tu unidad',exact:true}).waitFor();
   await residentPage.locator('input[name="unitId"]').fill('3002');
+  await residentPage.locator('input[name="pin"]').fill('482915');
   await residentPage.locator('input[name="code"]').fill(residentIssued.code);
   await residentPage.getByRole('button',{name:'Ingresar',exact:true}).click();
   await residentPage.getByRole('heading',{name:/Unidad 3002/}).waitFor();

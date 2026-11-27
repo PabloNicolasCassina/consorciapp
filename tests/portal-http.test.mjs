@@ -48,12 +48,13 @@ async function withServer(run) {
 
 const cookieOf = setCookies => setCookies.map(value => value.split(';')[0]).find(value => value.startsWith('consorcio_vecino='));
 
+const PIN = '482915';
 async function loginAs(call, unitId) {
   const issued = await call('/api/access-codes', { method: 'POST', body: { actor: 'staff_1', unitId } });
   assert.equal(issued.status, 201);
-  const login = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId, code: issued.json.code } });
+  const login = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId, pin: PIN, code: issued.json.code } });
   assert.equal(login.status, 200, login.text);
-  return { issued: issued.json, login, cookie: cookieOf(login.setCookie) };
+  return { issued: issued.json, login, cookie: cookieOf(login.setCookie), pin: PIN };
 }
 
 // S1/S2: one-time code, hardened cookie, and the raw token never reaches the API.
@@ -64,15 +65,60 @@ test('S1/S2: el login entrega cookie HttpOnly SameSite=Strict y el código no se
     assert.match(raw, /HttpOnly/);
     assert.match(raw, /SameSite=Strict/);
     assert.match(raw, /Path=\//);
-    assert.match(raw, /Max-Age=43200/);
+    assert.match(raw, /Max-Age=2592000/);
     assert.ok(cookie);
-    const reused = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId: '3001', code: issued.code } });
+    const reused = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId: '3001', pin: PIN, code: issued.code } });
     assert.equal(reused.status, 401);
     assert.equal(reused.json.error, 'Ese código ya fue usado. Pedí uno nuevo a la administración.');
     const anonymous = await call('/api/portal', { headers: { Authorization: '' } });
     assert.equal(anonymous.status, 401);
     assert.equal(anonymous.json.error, 'Ingresá con el código de tu unidad');
     assert.equal((await fetch(base + '/api/portal', { headers: { Cookie: cookie } })).status, 200);
+  });
+});
+
+// S1/S2: after the first access the resident enters with the PIN only.
+test('S1/S2: el PIN solo alcanza para volver a entrar y uno incorrecto no abre sesión', async () => {
+  await withServer(async ({ call }) => {
+    const { cookie, pin } = await loginAs(call, '3001');
+    assert.ok(cookie);
+    const wrong = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId: '3001', pin: '999999' } });
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.json.error, 'PIN incorrecto');
+    const again = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId: '3001', pin } });
+    assert.equal(again.status, 200, again.text);
+    assert.ok(cookieOf(again.setCookie));
+    const noPin = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId: '3002', pin } });
+    assert.equal(noPin.status, 401);
+    assert.match(noPin.json.error, /todavía no tiene PIN/);
+  });
+});
+
+// S1: a code typed with an invalid PIN must not burn the code.
+test('S1: un PIN inválido no consume el código de alta', async () => {
+  await withServer(async ({ call }) => {
+    const issued = await call('/api/access-codes', { method: 'POST', body: { actor: 'staff_1', unitId: '3001' } });
+    const bad = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId: '3001', pin: '123456', code: issued.json.code } });
+    assert.equal(bad.status, 401);
+    assert.match(bad.json.error, /predecible/);
+    const good = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId: '3001', pin: '314159', code: issued.json.code } });
+    assert.equal(good.status, 200, good.text);
+  });
+});
+
+// S4: the office can revoke every device and the PIN keeps working.
+test('S4: revocar sesiones cierra los dispositivos abiertos y conserva el PIN', async () => {
+  await withServer(async ({ call }) => {
+    const { cookie, pin } = await loginAs(call, '3001');
+    const stateBefore = await call('/api/state', { headers: { Authorization: `Bearer ${ADMIN}` } });
+    assert.equal(stateBefore.json.portalAccess['3001'].hasPin, true);
+    const revoke = await call('/api/portal/revoke', { method: 'POST', body: { actor: 'staff_1', unitId: '3001' } });
+    assert.equal(revoke.status, 200);
+    assert.equal(revoke.json.revoked, 1);
+    const closed = await call('/api/portal', { headers: { Cookie: cookie, Authorization: '' } });
+    assert.equal(closed.status, 401);
+    const relogin = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '' }, body: { unitId: '3001', pin } });
+    assert.equal(relogin.status, 200);
   });
 });
 

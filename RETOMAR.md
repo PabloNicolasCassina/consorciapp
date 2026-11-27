@@ -222,3 +222,24 @@ inválida se rechaza completa; los correos procesados se recuerdan en
 `statementImports`. No lee adjuntos PDF.
 
 Verificación: 85 pruebas, `check`, `typecheck` y `verify` con HTTP y navegador.
+
+## P1.3: PIN del vecino y sesión de 30 días (27 de noviembre de 2026)
+
+Rama `p1-portal-pin`. El código de alta sigue existiendo, pero ahora sirve para que
+el vecino elija un PIN de 6 dígitos en ese mismo paso. Después entra con unidad + PIN
+y no depende de la oficina. El PIN se guarda con sal y scrypt; cinco intentos
+fallidos bloquean dos minutos sin borrarlo. La sesión pasa de 12 horas a 30 días con
+renovación deslizante (una escritura por día como máximo).
+
+El panel muestra si la unidad tiene PIN y el último acceso, y permite revocar todas
+las sesiones sin tocar el PIN. Un PIN olvidado se reemplaza con un código de alta
+nuevo; un PIN inválido no consume el código.
+
+El link mágico por WhatsApp quedó documentado en `docs/GUIA.md` como alternativa
+futura, sin implementar: depende de un canal de entrega real, así que el PIN se
+conserva como respaldo.
+
+Defecto corregido antes de cerrar: `/api/portal/revoke` entraba por la rama del
+vecino por el prefijo de ruta y quedaba sin la verificación de administración.
+
+Verificación: 96 pruebas, `check`, `typecheck` y `verify` con HTTP y navegador.
