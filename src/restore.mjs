@@ -1,5 +1,5 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { backupEnvelope, validateState, now } from './store.mjs';
 
@@ -37,5 +37,3 @@ export function summary(state) {
     audit: state.audit.length,
   };
 }
-
-export const defaultSnapshotDir = root => resolve(root, 'data/backups');

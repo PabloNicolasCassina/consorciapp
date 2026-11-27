@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from '../src/store.mjs';
-import { parseBackup, restoreState, summary, defaultSnapshotDir } from '../src/restore.mjs';
+import { parseBackup, restoreState, summary } from '../src/restore.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const args = process.argv.slice(2);
@@ -31,7 +31,7 @@ if (!confirmed) {
 
 const store = openStore(dbPath);
 try {
-  const result = restoreState(store, state, { snapshotDir: defaultSnapshotDir(root) });
+  const result = restoreState(store, state, { snapshotDir: resolve(dirname(dbPath), 'backups') });
   console.log(`Estado anterior guardado en ${result.snapshotPath}`);
   console.log(`Restaurado: ${result.after.claims} reclamos, ${result.after.invoices} boletas, ${result.after.ledger} asientos, ${result.after.audit} eventos.`);
 } finally {
