@@ -36,6 +36,37 @@ se vuelca en el archivo principal: si el proceso se interrumpió, abrir y cerrar
 vez antes de copiar `data/`. `data/archive/` y `data/backups/` son locales y no se
 versionan.
 
+## Modo presentación
+
+```sh
+npm run demo
+```
+
+Abrir **http://localhost:3211** (en Mac también `Presentacion.command`). Usa una base
+propia, `data/presentacion.sqlite`, y otro puerto: la base habitual no se abre y las dos
+pueden estar en marcha a la vez. Trello, WhatsApp, Gmail y Calendar quedan apagados
+aunque `.env` los active.
+
+**Cada arranque borra lo hecho en la presentación anterior** y genera datos nuevos con
+fechas relativas a hoy. Opciones: `npm run demo -- --continuar` conserva los datos de la
+última vez y `npm run demo -- --sin-ia` usa las reglas locales. Sin esa opción el
+asistente usa la IA de `.env`, necesita internet y consume saldo.
+
+Incluye 20 unidades, 6 proveedores, morosos, períodos cerrados y 9 reclamos. Recorrido
+sugerido en Porres:
+
+1. Autorizaciones: aprobar el contacto por la filtración.
+2. Reclamos: abrir el del ascensor y solicitar contacto; sugiere al proveedor.
+3. Conciliación → Importar extracto → Usar extracto de ejemplo, e imputar coincidencias.
+   Quedan tres por revisar: un pago de 3010 sin identificador, uno redondeado de 3004 y
+   un interés bancario para descartar. El filtro de movimientos permite ver solo esos.
+4. Expensas: cerrar el período emitido, preparar la liquidación del mes anterior, cuyos
+   gastos ya están cargados, y abrir un PDF.
+5. Portal del vecino: http://localhost:3211/portal, con la unidad y el PIN ficticios que
+   muestra la terminal al arrancar.
+
+Torre Norte muestra el caso siguiente: boletas ya emitidas que todavía no vencieron.
+
 ## Conectar OpenRouter
 
 Editar `.env` local (copiar `.env.example` si aún no existe):

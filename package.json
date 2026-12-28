@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "node scripts/run.mjs build",
+    "demo": "node scripts/run.mjs demo",
     "deploy": "eve deploy",
     "dev": "node scripts/run.mjs dev",
     "eval": "eve eval",

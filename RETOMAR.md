@@ -283,5 +283,14 @@ solicitud automática sigue limitada a incidentes de agua. Se quitaron `provider
 `providerConsent` de `/api/settings`; ahora se usa `/api/providers`. Pruebas en
 `tests/providers.test.mjs`.
 
-Siguiente en el plan del MVP: modo presentación con base propia, fechas relativas a hoy
-y Trello apagado.
+## Modo presentación (28 de diciembre de 2026)
+
+Misma rama. `npm run demo` levanta `scripts/demo.mjs` en el puerto 3211 con
+`data/presentacion.sqlite`. `src/presentation.mjs` genera el historial con las reglas
+reales del dominio y un reloj simulado, y fija el entorno con todos los servicios
+externos apagados. Se niega a reemplazar una base que no sea de presentación. Comprobado
+con el `.env` local, que tiene Trello activo: el reclamo nuevo no salió y la base
+habitual no cambió. Pruebas en `tests/presentation.test.mjs`.
+
+Con esto termina lo necesario para mostrarlo desde esta computadora. Quedan del plan:
+login por persona y publicación con HTTPS y backup automático.

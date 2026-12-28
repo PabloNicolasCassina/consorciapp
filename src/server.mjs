@@ -201,6 +201,9 @@ const server=http.createServer(async(req,res)=>{
       return send(res,404,{error:'Ruta inexistente'});
     }
     if(req.method==='GET'){
+      // A presentation carries its own sample statement, dated relative to the day it was created.
+      const statement=path==='/fixtures/pagos.csv' && store.read().settings.presentation?.statement;
+      if(statement)return send(res,200,statement,'text/csv; charset=utf-8');
       const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/portal':'portal.html','/portal.js':'portal.js','/portal.css':'portal.css','/fixtures/pagos.csv':'../fixtures/pagos.csv'};const file=files[path];
       if(file){const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.csv':'text/csv; charset=utf-8'}[extname(file)];return send(res,200,readFileSync(resolve(root,'public',file)),mime);}
     }
