@@ -15,3 +15,4 @@
 /* Foco coherente con la marca en lugar del anillo por defecto del sistema. */
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #2c614c;outline-offset:3px}
 input:focus,select:focus,textarea:focus{border-color:#8fae9f}
+.profile strong,.profile small,.profile .view-link{display:block}.profile strong{overflow-wrap:anywhere}.profile .view-link{padding-left:0;margin-left:0}

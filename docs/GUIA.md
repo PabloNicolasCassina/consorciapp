@@ -367,12 +367,39 @@ credenciales; las pruebas de adaptadores usan mocks.
 | Contaduría | Pagos, gastos, cuentas y liquidaciones. |
 | Administración | Aprobaciones, configuración y las operaciones anteriores. |
 
-El selector de rol y el selector de cliente son simuladores de la consola de
-administración, no un login multiusuario. En WhatsApp real la identidad proviene
-del remitente validado. Definir APP_ADMIN_TOKEN antes de usar un túnel/proxy.
-Un despliegue público requiere autenticación individual, sesiones revocables y
-políticas de datos. Quien posee un enlace de boleta puede descargarla; todavía
-no hay portal de vecinos con login.
+### Una cuenta por persona
+
+Sin cuentas, el panel es un prototipo local: cualquiera en esta computadora elige el rol.
+Para activar el ingreso por persona:
+
+1. Configuración → Equipo autorizado → **Generar código** en una persona de
+   administración → **Usarlo ahora**. Elegí tu usuario y una contraseña de 10
+   caracteres o más.
+2. Desde ese momento todos necesitan cuenta. Generá un código para cada persona y
+   entregáselo por un canal seguro: vale 24 horas y sirve una sola vez.
+3. Cada persona abre el panel, toca **Tengo un código** y elige su usuario y contraseña.
+
+El servidor toma de la sesión quién hace cada acción, y así queda en el historial. La
+sesión dura 12 horas. Cinco contraseñas incorrectas bloquean esa cuenta dos minutos.
+La función limita lo que cada persona puede hacer, no lo que puede ver: todo el equipo ve
+los datos de la oficina y puede exportar el respaldo.
+
+- **Contraseña olvidada:** administración genera otro código. Al usarlo se cierran las
+  sesiones anteriores de esa persona.
+- **Alguien deja la oficina:** Editar → desmarcar **Activa**. Pierde el panel y WhatsApp
+  al instante; si vuelve, necesita un código nuevo. También se anulan todos los códigos
+  pendientes, por si se quedó con alguno: volvé a generar los que falten usar.
+- **Nadie de administración puede entrar:** en la computadora del servidor,
+  `npm run acceso` muestra las personas y `npm run acceso -- staff_1` genera un código.
+
+El respaldo JSON no incluye cuentas ni contraseñas. En una instalación nueva hay que
+volver a generar los códigos.
+
+Con cuentas, `APP_ADMIN_TOKEN` deja de abrir el panel; solo protege una instalación que
+todavía no las tiene y la superficie eve interna. El asistente del panel permite simular
+a un cliente, y queda registrado quién lo hizo, pero no a otra persona de la oficina. En
+WhatsApp real la identidad proviene del remitente validado. Quien posee un enlace de
+boleta puede descargarla.
 
 ## Desarrollo
 
@@ -397,5 +424,5 @@ APP_ADMIN_TOKEN y EVE_OPERATOR_ID. No expone shell, archivos ni pagos.
 
 El estado se guarda en SQLite con una fila por entidad y se reensambla como
 documento en memoria: alcanza para una oficina local, no para múltiples réplicas
-ni gran volumen. Producción requiere tablas tipadas, autenticación individual,
-backup/restauración operativa y revisión contable.
+ni gran volumen. Producción requiere tablas tipadas, publicación con
+HTTPS, backup automático y revisión contable.

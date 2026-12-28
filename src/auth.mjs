@@ -12,7 +12,7 @@ const MAX_ATTEMPTS = 5;
 const LOCK_MINUTES = 2;
 const PREDICTABLE_PINS = new Set(['123456', '654321', '121212', '112233', '000000', '111111']);
 
-const digest = value => createHash('sha256').update(String(value)).digest('hex');
+export const digest = value => createHash('sha256').update(String(value)).digest('hex');
 const iso = milliseconds => new Date(milliseconds).toISOString();
 
 export function generateAccessCode(length = CODE_LENGTH) {
@@ -35,8 +35,8 @@ export function checkPin(pin) {
   return clean;
 }
 
-const hashPin = (pin, salt) => scryptSync(pin, Buffer.from(salt, 'hex'), 32).toString('hex');
-const sameSecret = (a, b) => {
+export const hashSecret = (secret, salt) => scryptSync(secret, Buffer.from(salt, 'hex'), 32).toString('hex');
+export const sameSecret = (a, b) => {
   const left = Buffer.from(String(a), 'hex');
   const right = Buffer.from(String(b), 'hex');
   return left.length === right.length && timingSafeEqual(left, right);
@@ -96,7 +96,7 @@ export function createAuth(db) {
     setPin(unitId, pin) {
       const clean = checkPin(pin);
       const salt = randomBytes(16).toString('hex');
-      const hash = hashPin(clean, salt);
+      const hash = hashSecret(clean, salt);
       const at = now();
       const existing = credential(unitId);
       if (existing) db.prepare('UPDATE auth_credentials SET salt=?, pin_hash=?, failed_attempts=0, locked_until=NULL, updated_at=? WHERE unit_id=?').run(salt, hash, at, unitId);
@@ -109,7 +109,7 @@ export function createAuth(db) {
       if (!row) throw new Error('Esta unidad todavía no tiene PIN. Pedí a la administración un código de alta.');
       if (row.locked_until && row.locked_until > now()) throw new Error('Demasiados intentos fallidos. Esperá dos minutos y volvé a intentar.');
       const clean = String(pin ?? '').replace(/\D/g, '');
-      if (clean.length !== 6 || !sameSecret(hashPin(clean, row.salt), row.pin_hash)) {
+      if (clean.length !== 6 || !sameSecret(hashSecret(clean, row.salt), row.pin_hash)) {
         registerPinFailure(row);
         throw new Error('PIN incorrecto');
       }

@@ -8,6 +8,7 @@
     "#evals/*": "./evals/*"
   },
   "scripts": {
+    "acceso": "node scripts/run.mjs access",
     "build": "node scripts/run.mjs build",
     "demo": "node scripts/run.mjs demo",
     "deploy": "eve deploy",

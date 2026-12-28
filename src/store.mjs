@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createAuth } from './auth.mjs';
+import { createStaffAuth } from './staff-auth.mjs';
 
 export const id = prefix => `${prefix}_${randomUUID().slice(0, 12)}`;
 export const now = () => new Date().toISOString();
@@ -201,8 +202,10 @@ export function openStore(path) {
   db.prepare('INSERT INTO meta (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value=excluded.value').run('schema_version', '2');
   const auth = createAuth(db);
   auth.purgeExpired();
+  const staffAuth = createStaffAuth(db);
   return {
     auth,
+    staffAuth,
     read() { return readRaw(db).state; },
     mutate(fn) {
       db.exec('BEGIN IMMEDIATE');

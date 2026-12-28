@@ -8,6 +8,15 @@ export function requireStaff(s, staffId, roles = ['admin', 'operator', 'accounta
   if (!staff || !roles.includes(staff.role)) throw Object.assign(new Error('No tenés permisos para esta acción'), { status: 403 });
   return staff;
 }
+export function setStaffActive(s, staffId, active, actor) {
+  requireStaff(s, actor, ['admin']);
+  const staff = s.staff.find(x => x.id === staffId); if (!staff) throw Object.assign(new Error('Persona inexistente'), { status: 404 });
+  if (typeof active !== 'boolean') throw new Error('Indicá si la persona está activa');
+  // Whoever acts is an active administrator, so at least one always remains.
+  if (staff.id === actor && !active) throw new Error('No podés darte de baja a vos mismo');
+  if (staff.active !== active) { staff.active = active; audit(s, active ? 'Persona reactivada' : 'Persona dada de baja', staff.name, actor); }
+  return staff;
+}
 const financial = (s, actor) => requireStaff(s, actor, ['admin', 'accountant']);
 // Monotonic per-claim revision. Outbox keys must stay unique even when two edits
 // land in the same millisecond, which an ISO timestamp alone cannot guarantee.
