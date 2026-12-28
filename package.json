@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@types/node": "24.x",
+    "playwright": "1.66.1",
     "typescript": "7.0.2"
   },
   "engines": {
