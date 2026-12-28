@@ -1,10 +1,12 @@
 const app = document.getElementById('app');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const money = cents => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format((cents || 0) / 100);
-const day = value => value ? new Date(value).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Cordoba', day: '2-digit', month: 'short' }) : '';
+// A plain YYYY-MM-DD parses as UTC midnight, which is still the previous day in Argentina.
+const day = value => value ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00Z` : value).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Cordoba', day: '2-digit', month: 'short' }) : '';
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Cordoba', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const statusNames = {
   nuevo: 'Nuevo', en_atencion: 'En atención', pendiente_autorizacion: 'Espera autorización',
-  esperando_cliente: 'Espera al cliente', resuelto: 'Resuelto', pending_review: 'Pendiente de revisión',
+  esperando_cliente: 'Espera al cliente', resuelto: 'Resuelto', pending_review: 'Pendiente de revisión', reviewed: 'Revisado por la administración',
 };
 let data = null;
 let message = { type: '', text: '' };
@@ -89,7 +91,7 @@ function renderDashboard() {
       <form id="notice">
         <div class="row">
           <label>Importe en pesos<input name="amount" inputmode="decimal" placeholder="100.000,01" required></label>
-          <label>Fecha de la transferencia<input name="date" type="date" value="${new Date().toISOString().slice(0, 10)}" required></label>
+          <label>Fecha de la transferencia<input name="date" type="date" value="${today()}" required></label>
         </div>
         <label>Referencia u operación<input name="reference" placeholder="Número de operación" maxlength="100"></label>
         <label>Nota para la administración<textarea name="note" maxlength="500" placeholder="Opcional"></textarea></label>

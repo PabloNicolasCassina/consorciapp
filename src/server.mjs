@@ -24,6 +24,9 @@ function send(res,status,body,type='application/json') {
   res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"});res.end(type==='application/json'?JSON.stringify(body):body);
 }
 async function rawBody(req){let body=Buffer.alloc(0);for await(const part of req){body=Buffer.concat([body,part]);if(body.length>2_100_000)throw new Error('Solicitud demasiado grande');}return body;}
+// The server only listens on loopback, so this header can only come from a local proxy or tunnel.
+const secureFlag=req=>req.socket.encrypted || req.headers['x-forwarded-proto']==='https'?'; Secure':'';
+const residentCookieHeader=(req,token,maxAge=2592000)=>`consorcio_vecino=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureFlag(req)}`;
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const server=http.createServer(async(req,res)=>{
   try{
@@ -56,13 +59,15 @@ const server=http.createServer(async(req,res)=>{
     const adminToken=process.env.APP_ADMIN_TOKEN;
     if(path==='/api/login' && req.method==='POST'){
       const input=JSON.parse((await rawBody(req)).toString());if(!adminToken || !safeEqual(input.token,adminToken))return send(res,401,{error:'Clave inválida'});
-      res.setHeader('Set-Cookie',`consorcio_session=${encodeURIComponent(adminToken)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${req.socket.encrypted?'; Secure':''}`);return send(res,200,{ok:true});
+      res.setHeader('Set-Cookie',`consorcio_session=${encodeURIComponent(adminToken)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${secureFlag(req)}`);return send(res,200,{ok:true});
     }
     const cookie=req.headers.cookie?.match(/(?:^|;\s*)consorcio_session=([^;]+)/)?.[1];
     if(path.startsWith('/api/') && !resident && adminToken && !safeEqual(req.headers.authorization?.replace(/^Bearer /,''),adminToken) && !safeEqual(cookie?decodeURIComponent(cookie):'',adminToken))return send(res,401,{error:'Ingresá la clave de administración'});
     const residentCookie=req.headers.cookie?.match(/(?:^|;\s*)consorcio_vecino=([^;]+)/)?.[1];
     const residentToken=residentCookie?decodeURIComponent(residentCookie):'';
     const residentSession=residentToken?store.auth.sessionFrom(residentToken):null;
+    // The browser drops the cookie on its own Max-Age, so a renewed session must renew it too.
+    if(residentSession?.renewed)res.setHeader('Set-Cookie',residentCookieHeader(req,residentToken));
     if(req.method==='GET' && path==='/api/portal'){
       if(!residentSession)return send(res,401,{error:'Ingresá con el código de tu unidad'});
       return send(res,200,portalState(store.read(),residentSession.unitId));
@@ -102,14 +107,14 @@ const server=http.createServer(async(req,res)=>{
             }
           }catch(e){return send(res,401,{error:e.message});}
           const session=store.auth.openSession(unitId);
-          res.setHeader('Set-Cookie',`consorcio_vecino=${encodeURIComponent(session.token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${req.socket.encrypted?'; Secure':''}`);
+          res.setHeader('Set-Cookie',residentCookieHeader(req,session.token));
           store.mutate(s=>audit(s,'Acceso al portal del vecino',`${unitId} · ${method}`,`vecino:${unitId}`));
           return send(res,200,{ok:true,unitId,expiresAt:session.expiresAt});
         }
         if(!residentSession)return send(res,401,{error:'Ingresá con el código de tu unidad'});
         if(path==='/api/portal/logout'){
           store.auth.closeSession(residentToken);
-          res.setHeader('Set-Cookie',`consorcio_vecino=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${req.socket.encrypted?'; Secure':''}`);
+          res.setHeader('Set-Cookie',residentCookieHeader(req,'',0));
           return send(res,200,{ok:true});
         }
         if(path==='/api/portal/claims')return send(res,201,portalClaim(store,residentSession.unitId,input));
@@ -149,6 +154,9 @@ const server=http.createServer(async(req,res)=>{
       }
       if(path==='/api/payments/import')return send(res,200,store.mutate(s=>domain.importPayments(s,input,actor)));
       if(path==='/api/payments/post')return send(res,200,store.mutate(s=>domain.postPayment(s,input.id,input.unitId,actor)));
+      if(path==='/api/payments/discard')return send(res,200,store.mutate(s=>domain.discardPayment(s,input,actor)));
+      if(path==='/api/payments/credit')return send(res,200,store.mutate(s=>domain.creditLatePayment(s,input,actor)));
+      if(path==='/api/notices/review')return send(res,200,store.mutate(s=>domain.reviewNotice(s,input.id,actor)));
       if(path==='/api/payments/reconcile')return send(res,200,store.mutate(s=>domain.reconcileExact(s,input.buildingId,actor)));
       if(path==='/api/expenses')return send(res,201,store.mutate(s=>domain.addExpense(s,input,actor)));
       if(path==='/api/liquidations/preview'){domain.requireStaff(store.read(),actor,['admin','accountant']);return send(res,200,domain.previewLiquidation(store.read(),input));}

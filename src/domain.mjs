@@ -20,6 +20,11 @@ export function queue(s, type, payload, key) {
   const item = { id: id('send'), type, payload, key, status: 'queued', attempts: 0, createdAt: now() }; s.outbox.push(item); return item;
 }
 
+// `gas` needs word boundaries: "gastos" is the most common word in this domain.
+const SEVERE = /inundaci[oó]n|inundad|agua.*(?:entrando|sale|sale del)|p[eé]rdida.*agua|filtraci[oó]n|\bgas\b|incendio|chispa/i;
+const CRITICAL = /(?:olor|huel[eo]|fuga|p[eé]rdida|escape|filtraci[oó]n).{0,30}\bgas\b|incendio|chispas|agua.{0,40}(?:cables|tablero el[eé]ctrico)/i;
+const SEVERE_REASON = 'Se detectó un posible incidente que requiere revisión prioritaria de la oficina.';
+
 export function createClaim(s, input, actor = 'cliente') {
   const unit = s.units.find(u => u.id === input.unitId); if (!unit) throw new Error('Seleccioná una unidad válida');
   const text = String(input.text || '').trim(); if (text.length < 8 || text.length > 10000) throw new Error('El reclamo debe tener entre 8 y 10.000 caracteres');
@@ -27,19 +32,21 @@ export function createClaim(s, input, actor = 'cliente') {
   const received = input.sourceId && s.inbox.find(x => x.sourceId === input.sourceId && x.channel === input.channel);
   if (received?.claimId) return { duplicate: true, claim: s.claims.find(c => c.id === received.claimId) };
   let claim;
+  const severe = SEVERE.test(text);
   if (input.claimId) {
     claim = s.claims.find(x => x.id === input.claimId && x.unitId === unit.id);
     if (!claim) throw new Error('Ese reclamo no corresponde a esta unidad');
     claim.messages.push({ text, channel: input.channel, at: now() }); touch(claim);
     if (claim.status === 'resuelto') claim.status = 'nuevo';
+    // New information can raise the priority; lowering it is an office decision.
+    if (severe && claim.priority === 'normal') { claim.priority = 'alta'; claim.priorityReason = SEVERE_REASON; }
   } else {
-    const severe = /inundaci[oó]n|inundad|agua.*(?:entrando|sale|sale del)|p[eé]rdida.*agua|filtraci[oó]n|gas|incendio|chispa/i.test(text);
-    claim = { id: `REC-${Math.max(1000, ...s.claims.map(c => Number(c.id.split('-')[1]) || 0)) + 1}`, unitId: unit.id, channel: input.channel, sender: input.sender || unit.phone, title: (input.title || text.split(/[.!?\n]/)[0]).slice(0, 90), description: text, priority: severe ? 'alta' : 'normal', priorityReason: severe ? 'Se detectó un posible incidente que requiere revisión prioritaria de la oficina.' : 'Sin indicadores de urgencia en el texto; prioridad revisable.', status: 'nuevo', assignee: null, createdAt: now(), updatedAt: now(), revision: 1, trelloId: null, trelloUrl: null, messages: [{ text, channel: input.channel, at: now() }] };
+    claim = { id: `REC-${Math.max(1000, ...s.claims.map(c => Number(c.id.split('-')[1]) || 0)) + 1}`, unitId: unit.id, channel: input.channel, sender: input.sender || unit.phone, title: String(input.title || text.split(/[.!?\n]/)[0]).slice(0, 90), description: text, priority: severe ? 'alta' : 'normal', priorityReason: severe ? SEVERE_REASON : 'Sin indicadores de urgencia en el texto; prioridad revisable.', status: 'nuevo', assignee: null, createdAt: now(), updatedAt: now(), revision: 1, trelloId: null, trelloUrl: null, messages: [{ text, channel: input.channel, at: now() }] };
     s.claims.unshift(claim);
   }
   if (received) received.claimId = claim.id;
   else if (input.sourceId) s.inbox.push({ sourceId: input.sourceId, channel: input.channel, claimId: claim.id, at: now() });
-  if (/olor a gas|fuga de gas|incendio|chispas|agua.{0,40}(?:cables|tablero el[eé]ctrico)/i.test(text)) {
+  if (CRITICAL.test(text)) {
     claim.priority = 'critica';
     claim.priorityReason = 'Indicador de posible riesgo inmediato. Requiere intervención humana y no se agenda automáticamente.';
   }
@@ -176,22 +183,38 @@ export function notifyPayment(s, input, actor) {
   return notice;
 }
 
+export function reviewNotice(s, noticeId, actor) {
+  financial(s, actor); const notice = s.paymentNotices.find(n => n.id === noticeId); if (!notice) throw new Error('Aviso inexistente');
+  if (notice.status !== 'pending_review') throw Object.assign(new Error('El aviso ya fue revisado'), { status: 409 });
+  notice.status = 'reviewed'; notice.reviewedBy = actor; notice.reviewedAt = now();
+  audit(s, 'Aviso de pago revisado', `${notice.unitId} · ${money(notice.amount)} · ${notice.date}`, actor); return notice;
+}
+
 // V1 policy: approved percentage, prorated to outstanding balance at the first due date;
 // payments on the due date are on time. The cutoff and policy are visible to the accountant.
 export function assessSurcharges(s, buildingId, through) {
   for (const inv of s.invoices.filter(i => i.buildingId === buildingId && i.due1 < through)) {
+    // A closed period keeps its snapshot: it is never assessed again.
+    if (s.periods.some(x => x.id === `${inv.buildingId}:${inv.period}` && x.status === 'closed')) continue;
     if (s.ledger.some(l => l.invoiceId === inv.id && l.type === 'surcharge')) continue;
     const outstanding = Math.max(0, balance(s, inv.unitId, inv.due1));
     const proportional = inv.totalCents > 0 ? Math.round(inv.surchargeCents * Math.min(outstanding, inv.totalCents) / inv.totalCents) : 0;
+    if (proportional <= 0) continue;
     s.ledger.push({ id: id('ledger'), unitId: inv.unitId, period: inv.period, type: 'surcharge', amount: proportional, description: 'Recargo por saldo impago al primer vencimiento', date: new Date(new Date(inv.due1 + 'T12:00:00Z').getTime() + 86400000).toISOString().slice(0, 10), invoiceId: inv.id });
   }
+}
+const inClosedPeriod = (s, p) => s.periods.some(x => x.buildingId === p.buildingId && x.status === 'closed' && p.date <= x.cutoff);
+function markPosted(p, unitId, actor) {
+  p.status = 'posted'; p.unitId = unitId; p.postedBy = actor; p.postedAt = now();
+  // Posting is also how a mistaken discard is corrected; the audit log keeps both steps.
+  delete p.discardReason; delete p.discardedBy; delete p.discardedAt;
 }
 export function postPayment(s, paymentId, unitId, actor) {
   financial(s, actor); const p = s.payments.find(x => x.id === paymentId); const unit = s.units.find(u => u.id === unitId);
   if (!p || !unit || unit.buildingId !== p.buildingId) throw new Error('Pago y unidad deben pertenecer al mismo consorcio');
   if (p.status === 'posted') throw Object.assign(new Error('El pago ya está imputado'), { status: 409 });
-  if (s.periods.some(x => x.buildingId === p.buildingId && x.status === 'closed' && p.date <= x.cutoff)) throw new Error('El pago afecta un período cerrado. Requiere un ajuste contable revisado; no se modifica el cierre.');
-  p.status = 'posted'; p.unitId = unitId; p.postedBy = actor; p.postedAt = now();
+  if (inClosedPeriod(s, p)) throw new Error('El pago afecta un período cerrado. Acreditalo como ajuste con fecha de hoy; no se modifica el cierre.');
+  markPosted(p, unitId, actor);
   s.ledger.push({ id: id('ledger'), unitId, period: p.date.slice(0, 7), type: 'payment', amount: -p.amount, description: `Transferencia ${p.bankId} · ${p.payer}`, date: p.date, paymentId: p.id });
   // Recalculate open-period surcharges because earlier bank transactions can arrive out of order.
   const openInvoiceIds = s.invoices.filter(i => i.buildingId === p.buildingId && !s.periods.some(x => x.id === `${i.buildingId}:${i.period}` && x.status === 'closed')).map(i => i.id);
@@ -200,10 +223,39 @@ export function postPayment(s, paymentId, unitId, actor) {
   assessSurcharges(s, p.buildingId, latestPaymentDate);
   audit(s, 'Pago imputado', `${p.bankId} → ${unitId} · ${money(p.amount)}`, actor); return p;
 }
+function requiredReason(value) {
+  const reason = String(value ?? '').trim();
+  if (reason.length < 10) throw new Error('Explicá el motivo con al menos 10 caracteres');
+  return reason.slice(0, 200);
+}
+// Income that is not a unit payment (interest, transfers between own accounts).
+// The movement is kept so that importing the same extract again does not revive it.
+export function discardPayment(s, input, actor) {
+  financial(s, actor); const p = s.payments.find(x => x.id === input.id); if (!p) throw new Error('Movimiento inexistente');
+  if (p.status !== 'pending') throw Object.assign(new Error('Solo se puede descartar un movimiento pendiente'), { status: 409 });
+  p.discardReason = requiredReason(input.reason); p.status = 'discarded'; p.discardedBy = actor; p.discardedAt = now();
+  audit(s, 'Ingreso descartado', `${p.bankId} · ${money(p.amount)} · ${p.discardReason}`, actor); return p;
+}
+// A late movement cannot change a closed period: it is credited as an adjustment
+// dated today, so the closing snapshot and its surcharges stay as they were.
+export function creditLatePayment(s, input, actor) {
+  financial(s, actor); const p = s.payments.find(x => x.id === input.id); const unit = s.units.find(u => u.id === input.unitId);
+  if (!p || !unit || unit.buildingId !== p.buildingId) throw new Error('Pago y unidad deben pertenecer al mismo consorcio');
+  if (p.status === 'posted') throw Object.assign(new Error('El pago ya está imputado'), { status: 409 });
+  if (!inClosedPeriod(s, p)) throw new Error('El ajuste es solo para pagos de un período cerrado. Imputá este pago normalmente.');
+  const reason = requiredReason(input.reason); const today = dateAR();
+  markPosted(p, unit.id, actor); p.creditedAsAdjustment = true;
+  s.ledger.push({ id: id('ledger'), unitId: unit.id, period: today.slice(0, 7), type: 'adjustment', amount: -p.amount, description: `Transferencia ${p.bankId} del ${p.date}, período cerrado · ${reason}`, date: today, paymentId: p.id, approvedBy: actor });
+  audit(s, 'Pago acreditado como ajuste', `${p.bankId} → ${unit.id} · ${money(p.amount)} · ${reason}`, actor); return p;
+}
 export function reconcileExact(s, buildingId, actor) {
-  financial(s, actor); let posted = 0;
-  for (const p of s.payments.filter(p => p.buildingId === buildingId && p.status === 'pending' && p.confidence === 'exact').sort((a,b) => a.date.localeCompare(b.date))) { postPayment(s, p.id, p.candidates[0], actor); posted++; }
-  return { posted };
+  financial(s, actor); let posted = 0, skipped = 0;
+  for (const p of s.payments.filter(p => p.buildingId === buildingId && p.status === 'pending' && p.confidence === 'exact').sort((a,b) => a.date.localeCompare(b.date))) {
+    // A late movement needs its own accounting review; it must not hold back the rest.
+    if (inClosedPeriod(s, p)) { skipped++; continue; }
+    postPayment(s, p.id, p.candidates[0], actor); posted++;
+  }
+  return { posted, skipped };
 }
 export function addExpense(s, input, actor) {
   financial(s, actor); if (!s.buildings.some(b => b.id === input.buildingId) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(input.period)) throw new Error('Consorcio o período inválido');
@@ -248,16 +300,17 @@ export function closePeriod(s, periodId, actor, today = dateAR()) {
   financial(s, actor); const p = s.periods.find(p => p.id === periodId); if (!p) throw new Error('Período inexistente');
   if (p.status === 'closed') throw new Error('El período ya está cerrado');
   if (today <= p.cutoff) throw new Error('El cierre se habilita después del segundo vencimiento');
-  if (s.payments.some(x => x.buildingId === p.buildingId && x.date <= p.cutoff && x.status !== 'posted')) throw new Error('Hay pagos sin identificar anteriores al corte');
+  if (s.payments.some(x => x.buildingId === p.buildingId && x.date <= p.cutoff && x.status === 'pending')) throw new Error('Hay pagos sin identificar anteriores al corte');
   assessSurcharges(s, p.buildingId, p.cutoff);
   p.status = 'closed'; p.closedAt = now(); p.closedBy = actor;
   p.balances = Object.fromEntries(s.units.filter(u => u.buildingId === p.buildingId).map(u => [u.id, balance(s, u.id, p.cutoff)]));
   audit(s, 'Período cerrado', `${p.id} · corte ${p.cutoff}`, actor); return p;
 }
 
-export function localSlots(s, from = new Date()) {
+export const SLOT_OPTIONS = 12;
+export function localSlots(s, from = new Date(), limit = SLOT_OPTIONS) {
   const dates = []; const today = dateAR(from);
-  for (let d = 0; d < 10 && dates.length < 12; d++) {
+  for (let d = 0; d < 10 && dates.length < limit; d++) {
     const day = new Date(today + 'T12:00:00Z'); day.setUTCDate(day.getUTCDate() + d);
     if ([0, 6].includes(day.getUTCDay())) continue;
     for (const hour of [9, 10, 11, 14, 15, 16]) {
@@ -266,13 +319,13 @@ export function localSlots(s, from = new Date()) {
       dates.push({ start, end });
     }
   }
-  return dates.slice(0, 12);
+  return dates.slice(0, limit);
 }
 export function bookAppointment(s, input, actor = 'cliente') {
   const claim = s.claims.find(c => c.id === input.claimId); if (!claim) throw new Error('Reclamo inexistente');
   if (claim.priority === 'critica') throw new Error('El incidente crítico requiere intervención humana; no se agenda automáticamente');
   const existing = s.appointments.find(a => a.claimId === claim.id && a.status !== 'cancelled'); if (existing) throw new Error('El reclamo ya tiene una cita');
-  const slot = localSlots(s).find(x => x.start === input.start); if (!slot) throw new Error('El horario ya no está disponible');
+  const slot = localSlots(s, new Date(), Infinity).find(x => x.start === input.start); if (!slot) throw new Error('El horario ya no está disponible');
   const a = { id: id('cita'), claimId: claim.id, unitId: claim.unitId, ...slot, status: 'reserved_local', createdAt: now() }; s.appointments.push(a);
   queue(s, 'calendar', { appointmentId: a.id }, `calendar:${a.id}`); audit(s, 'Cita reservada en agenda local', `${claim.id} · ${a.start}`, actor); return a;
 }

@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { audit, now } from './store.mjs';
-import { createClaim, importPayments, localSlots, queue } from './domain.mjs';
+import { SLOT_OPTIONS, createClaim, importPayments, localSlots, queue } from './domain.mjs';
 import { identityFor, reply } from './assistant.mjs';
 import { invoicePDF } from './pdf.mjs';
 import { money } from './money.mjs';
@@ -35,12 +35,13 @@ export async function googleToken() {
 const googleHeaders = async () => ({ Authorization: `Bearer ${await googleToken()}`, 'Content-Type':'application/json' });
 
 export async function availableSlots(store) {
-  const slots = localSlots(store.read());
-  if (process.env.INTEGRATIONS_MODE !== 'live' || !integrationStatus().calendar || !slots.length) return { slots, source: 'local' };
+  // Google is filtered over the whole horizon: a busy morning must not hide later openings.
+  const slots = localSlots(store.read(), new Date(), Infinity);
+  if (process.env.INTEGRATIONS_MODE !== 'live' || !integrationStatus().calendar || !slots.length) return { slots: slots.slice(0, SLOT_OPTIONS), source: 'local' };
   const data = await jsonFetch('https://www.googleapis.com/calendar/v3/freeBusy', { method:'POST', headers:await googleHeaders(), body:JSON.stringify({timeMin:slots[0].start,timeMax:slots.at(-1).end,timeZone:'America/Argentina/Cordoba',items:[{id:process.env.GOOGLE_CALENDAR_ID}]}) });
   const result = data.calendars?.[process.env.GOOGLE_CALENDAR_ID];
   if (!result || result.errors) throw new Error('No se pudo verificar disponibilidad en Google Calendar');
-  return {slots:slots.filter(x => !result.busy.some(b => new Date(b.start) < new Date(x.end) && new Date(b.end) > new Date(x.start))),source:'google'};
+  return {slots:slots.filter(x => !result.busy.some(b => new Date(b.start) < new Date(x.end) && new Date(b.end) > new Date(x.start))).slice(0,SLOT_OPTIONS),source:'google'};
 }
 async function syncTrello(store, item) {
   if (!integrationStatus().trello) throw new Error('Trello no está conectado');
@@ -88,7 +89,8 @@ export async function sendWhatsapp(store, payload) {
   if(withinWindow) body={messaging_product:'whatsapp',to:payload.to,type:'text',text:{body:payload.text}};
   else {
     if(!process.env.WHATSAPP_NOTIFICATION_TEMPLATE) throw new Error('Se necesita una plantilla aprobada para iniciar el contacto fuera de la ventana de atención');
-    body={messaging_product:'whatsapp',to:payload.to,type:'template',template:{name:process.env.WHATSAPP_NOTIFICATION_TEMPLATE,language:{code:process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'es_AR'},components:[{type:'body',parameters:[{type:'text',text:payload.text}]}]}};
+    // Meta rejects template parameters containing line breaks, tabs or long runs of spaces.
+    body={messaging_product:'whatsapp',to:payload.to,type:'template',template:{name:process.env.WHATSAPP_NOTIFICATION_TEMPLATE,language:{code:process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'es_AR'},components:[{type:'body',parameters:[{type:'text',text:payload.text.replace(/\s+/g,' ').trim()}]}]}};
   }
   return jsonFetch(`https://graph.facebook.com/${process.env.WHATSAPP_API_VERSION || 'v26.0'}/${encodeURIComponent(process.env.WHATSAPP_PHONE_ID)}/messages`,{method:'POST',headers:{Authorization:`Bearer ${process.env.WHATSAPP_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify(body)});
 }
