@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ADMIN = 'portal-test-token';
@@ -38,7 +39,7 @@ async function withServer(run) {
       const text = await res.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
       return { status: res.status, json, text, setCookie: res.headers.getSetCookie ? res.headers.getSetCookie() : [] };
     };
-    await run({ call, base });
+    await run({ call, base, dbPath: join(folder, 'portal.db') });
   } finally {
     child.kill('SIGTERM');
     await once(child, 'exit').catch(() => {});
@@ -208,5 +209,30 @@ test('S7: /api/state y /api/backup no incluyen tablas ni hashes de autenticació
       assert.ok(!/[a-f0-9]{64}/.test(text), 'ningún hash de 64 hex debe viajar en el estado');
     }
     assert.ok(Array.isArray(JSON.parse(backup).data.paymentNotices));
+  });
+});
+
+test('al renovar la sesión el navegador también recibe la cookie renovada', async () => {
+  await withServer(async ({ call, dbPath }) => {
+    const { cookie } = await loginAs(call, '3001');
+    const read = () => call('/api/portal', { headers: { Authorization: '', Cookie: cookie } });
+    assert.equal((await read()).setCookie.length, 0, 'una sesión reciente no reescribe la cookie');
+    const db = new DatabaseSync(dbPath);
+    db.prepare('UPDATE auth_sessions SET expires_at=?').run(new Date(Date.now() + 48 * 3600000).toISOString());
+    db.close();
+    const renewed = await read();
+    assert.equal(renewed.status, 200);
+    assert.equal(cookieOf(renewed.setCookie), cookie);
+    assert.match(renewed.setCookie[0], /HttpOnly; SameSite=Strict; Path=\/; Max-Age=2592000/);
+  });
+});
+
+test('detrás de un proxy HTTPS la cookie del vecino es Secure', async () => {
+  await withServer(async ({ call }) => {
+    const issued = await call('/api/access-codes', { method: 'POST', body: { actor: 'staff_1', unitId: '3001' } });
+    const login = await call('/api/portal/login', { method: 'POST', headers: { Authorization: '', 'X-Forwarded-Proto': 'https' }, body: { unitId: '3001', pin: PIN, code: issued.json.code } });
+    assert.match(login.setCookie[0], /; Secure/);
+    const local = await loginAs(call, '3002');
+    assert.doesNotMatch(local.login.setCookie[0], /Secure/);
   });
 });

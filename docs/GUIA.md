@@ -219,11 +219,18 @@ no repetirlos. Solo se lee texto CSV en el cuerpo: no se abren adjuntos PDF.
   crédito cubre el cargo.
 - Recargo propuesto: porcentaje configurado sobre el saldo impago al primer
   vencimiento. Se recalcula en períodos abiertos al cargar pagos anteriores;
-  no depende del orden en que se importen.
+  no depende del orden en que se importen. Sin saldo impago no se registra recargo.
+- La imputación automática omite los movimientos de un período cerrado e informa
+  cuántos quedaron pendientes de revisión contable; el resto se imputa igual.
 - El cierre exige superar el segundo vencimiento y resolver los ingresos
   pendientes anteriores al corte. Guarda un snapshot de saldos.
-- No se imputan pagos retroactivamente a un cierre. Las correcciones requieren
-  ajustes revisados con motivo y fecha actual.
+- No se imputan pagos retroactivamente a un cierre. **Acreditar como ajuste**
+  registra el pago tardío con motivo y fecha actual; el cierre y sus recargos no
+  cambian.
+- **Descartar** aparta un ingreso que no corresponde a ninguna unidad, con motivo
+  obligatorio. No toca la cuenta corriente, deja de bloquear cierres y
+  liquidaciones, y puede corregirse imputándolo después.
+- **Marcar revisado** cierra un aviso de pago del portal sin acreditarlo.
 - La nueva emisión exige cerrar el período anterior, revisar pagos relevantes
   pendientes y que los porcentajes sumen 100%.
 

@@ -125,7 +125,7 @@ Script de reproducción: node scripts/test-complaints.mjs --live (consume API).
 API key y token guardados solo en .env ignorado, permisos 600. No imprimirlos.
 Autenticación real validada (HTTP 200) y lectura de tableros/listas exitosa.
 Destino de nuevos reclamos: tablero Consorcios, lista Lista de tareas
-(TRELLO_LIST_ID=6ad5485d19b5aa3b3044a6ae). También existen En proceso y Hecho.
+(TRELLO_LIST_ID, guardado solo en .env). También existen En proceso y Hecho.
 INTEGRATIONS_MODE=demo y AUTO_DISPATCH=false se conservan; no se crearon ni
 modificaron tarjetas. Servidor debe recargarse tras cambios de .env.
 
@@ -243,3 +243,25 @@ Defecto corregido antes de cerrar: `/api/portal/revoke` entraba por la rama del
 vecino por el prefijo de ruta y quedaba sin la verificación de administración.
 
 Verificación: 96 pruebas, `check`, `typecheck` y `verify` con HTTP y navegador.
+
+## Revisión general de código (28 de diciembre de 2026)
+
+Corregido, con pruebas en `tests/review-fixes.test.mjs`, `tests/portal-http.test.mjs`
+y `scripts/verify.mjs`:
+
+- "Gastos" ya no se clasifica como incidente de gas; "pérdida de gas", "olor fuerte a
+  gas" y similares ahora son críticos. Ampliar un reclamo puede subir su prioridad.
+- Un pago de un período cerrado ya no cancela toda la imputación automática.
+- No se registran recargos de $0,00 a quien pagó en término.
+- El portal mostraba los movimientos un día antes y de noche proponía la fecha de
+  mañana. La liquidación proponía vencimientos fijos de octubre de 2026.
+- La renovación de la sesión del vecino ahora también renueva la cookie, que se marca
+  `Secure` detrás de un proxy HTTPS.
+- Con Google Calendar conectado se ofrecen horarios más allá de los 12 primeros.
+- Los parámetros de plantilla de WhatsApp se envían sin saltos de línea.
+
+Circuito de pagos completado: un ingreso ajeno se descarta con motivo, un pago de un
+período cerrado se acredita como ajuste con fecha actual sin tocar el cierre, y los
+avisos del portal pueden marcarse como revisados. Las tres acciones requieren
+administración o contaduría y quedan auditadas. Pruebas en
+`tests/payment-resolution.test.mjs`. El criterio de ajuste debe validarlo el contador.

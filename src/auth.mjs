@@ -144,7 +144,7 @@ export function createAuth(db) {
       if (row.expires_at < renewBefore) {
         const expiresAt = iso(Date.now() + SESSION_HOURS * 3600000);
         db.prepare('UPDATE auth_sessions SET expires_at=? WHERE token_hash=?').run(expiresAt, row.token_hash);
-        return { unitId: row.unit_id, expiresAt };
+        return { unitId: row.unit_id, expiresAt, renewed: true };
       }
       return { unitId: row.unit_id, expiresAt: row.expires_at };
     },
