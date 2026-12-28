@@ -36,6 +36,22 @@ se vuelca en el archivo principal: si el proceso se interrumpió, abrir y cerrar
 vez antes de copiar `data/`. `data/archive/` y `data/backups/` son locales y no se
 versionan.
 
+## Empezar con la oficina vacía
+
+Una base nueva trae datos ficticios. Para crear una sin ellos, con la aplicación detenida:
+
+```sh
+npm run oficina -- --nombre "Nombre y apellido" --whatsapp 5493511234567
+```
+
+Muestra el código para crear la primera cuenta, de administración. Si la base ya existe no
+la toca: con `--reemplazar` la guarda en `data/backups` y empieza de cero.
+
+El Resumen indica los primeros pasos: agregar el consorcio y sus unidades, hasta que las
+participaciones sumen 100%. El equipo y los proveedores se cargan en Configuración. Si una
+unidad ya debía, registrá ese saldo en Unidades → Cuenta corriente → Ajuste revisado. Las
+unidades se cargan de a una.
+
 ## Modo presentación
 
 ```sh

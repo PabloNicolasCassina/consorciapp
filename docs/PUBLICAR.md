@@ -18,13 +18,21 @@ En el servidor, con el repositorio descargado:
 1. `cp .env.example .env` y `chmod 600 .env`. Completá `SITE_DOMAIN=oficina.tudominio.com` y
    dejá `APP_ADMIN_TOKEN` vacío. Los envíos reales siguen apagados hasta que los actives.
    Un valor que contenga `$` va entre comillas simples.
-2. Levantá todo:
+2. Creá la oficina vacía. Si salteás este paso, la base arranca con datos ficticios:
+
+   ```sh
+   docker compose build
+   docker compose run --rm app node scripts/office.mjs --nombre "Nombre y apellido" --whatsapp 5493511234567
+   ```
+
+3. Levantá todo:
 
    ```sh
    docker compose up -d --build
    ```
 
-3. Generá el código de la primera cuenta y usalo en `https://tu-dominio` → **Tengo un código**:
+4. Usá el código que mostró el paso 2 en `https://tu-dominio` → **Tengo un código**. Si
+   venció o lo perdiste, generá otro:
 
    ```sh
    docker compose exec app node scripts/access.mjs staff_1
@@ -32,8 +40,7 @@ En el servidor, con el repositorio descargado:
 
 Hasta que exista esa cuenta, el panel publicado no acepta nada más que un código.
 
-Una base nueva trae **datos ficticios**. Para llevar la que usás en tu computadora, creá
-una copia ahí con `npm run respaldo`, subila al servidor y restaurala:
+Para llevar la base que usás en tu computadora en lugar de una vacía, creá una copia ahí con `npm run respaldo`, subila al servidor y restaurala:
 
 ```sh
 docker compose stop app

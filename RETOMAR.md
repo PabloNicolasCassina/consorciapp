@@ -315,5 +315,12 @@ y por unidad se duplican hasta una hora. Una petición con `X-Forwarded-For` nun
 como local. Probado con contenedores reales y certificado interno en una copia aislada; no
 se publicó en ningún servidor. Guía en `docs/PUBLICAR.md`, pruebas en `tests/hosting.test.mjs`.
 
+## Oficina vacía (28 de diciembre de 2026)
+
+`npm run oficina` (`src/office.mjs`) crea una base sin datos ficticios y muestra el código de
+la primera cuenta; `--reemplazar` pasa por la misma restauración que los respaldos.
+`settings.office` marca esas bases: el panel no menciona ni ofrece datos de ejemplo.
+Pruebas en `tests/office.test.mjs` y el recorrido completo en `scripts/verify.mjs`.
+
 El plan del MVP queda completo. Para publicar faltan servidor y dominio, y programar la
 descarga de respaldos a otro lugar.
