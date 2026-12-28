@@ -203,7 +203,8 @@ export function assessSurcharges(s, buildingId, through) {
     s.ledger.push({ id: id('ledger'), unitId: inv.unitId, period: inv.period, type: 'surcharge', amount: proportional, description: 'Recargo por saldo impago al primer vencimiento', date: new Date(new Date(inv.due1 + 'T12:00:00Z').getTime() + 86400000).toISOString().slice(0, 10), invoiceId: inv.id });
   }
 }
-const inClosedPeriod = (s, p) => s.periods.some(x => x.buildingId === p.buildingId && x.status === 'closed' && p.date <= x.cutoff);
+// The panel receives this result through /api/state instead of repeating the rule.
+export const inClosedPeriod = (s, p) => s.periods.some(x => x.buildingId === p.buildingId && x.status === 'closed' && p.date <= x.cutoff);
 function markPosted(p, unitId, actor) {
   p.status = 'posted'; p.unitId = unitId; p.postedBy = actor; p.postedAt = now();
   // Posting is also how a mistaken discard is corrected; the audit log keeps both steps.

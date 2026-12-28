@@ -9,7 +9,7 @@ import { reply, identityFor } from './assistant.mjs';
 import { integrationStatus, dispatch, processOutbox, pollGmail, pollStatements, validSignature, ingestWhatsapp, processWhatsapp, availableSlots } from './integrations.mjs';
 import { invoicePDF } from './pdf.mjs';
 import { portalState, portalClaim, portalNotice } from './portal.mjs';
-import { checkPin } from './auth.mjs';
+import { checkPin, SESSION_HOURS } from './auth.mjs';
 import { money, cents, dateAR, integer } from './money.mjs';
 import { id } from './store.mjs';
 
@@ -26,7 +26,7 @@ function send(res,status,body,type='application/json') {
 async function rawBody(req){let body=Buffer.alloc(0);for await(const part of req){body=Buffer.concat([body,part]);if(body.length>2_100_000)throw new Error('Solicitud demasiado grande');}return body;}
 // The server only listens on loopback, so this header can only come from a local proxy or tunnel.
 const secureFlag=req=>req.socket.encrypted || req.headers['x-forwarded-proto']==='https'?'; Secure':'';
-const residentCookieHeader=(req,token,maxAge=2592000)=>`consorcio_vecino=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureFlag(req)}`;
+const residentCookieHeader=(req,token,maxAge=SESSION_HOURS*3600)=>`consorcio_vecino=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureFlag(req)}`;
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const server=http.createServer(async(req,res)=>{
   try{
@@ -73,7 +73,7 @@ const server=http.createServer(async(req,res)=>{
       return send(res,200,portalState(store.read(),residentSession.unitId));
     }
     if(req.method==='GET' && path==='/api/state'){
-      const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
+      const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),payments:s.payments.map(p=>({...p,inClosedPeriod:domain.inClosedPeriod(s,p)})),portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
     }
     if(req.method==='GET' && path==='/api/slots')return send(res,200,await availableSlots(store));
     if(req.method==='GET' && path==='/api/backup'){res.setHeader('Content-Disposition','attachment; filename="consorcio-backup.json"');return send(res,200,backupEnvelope(store.read()));}
