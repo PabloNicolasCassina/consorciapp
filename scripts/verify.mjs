@@ -5,11 +5,12 @@ import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createOffice } from '../src/office.mjs';
 
 const folder=mkdtempSync(join(tmpdir(),'consorcio-e2e-'));
 const port=33210;const base=`http://127.0.0.1:${port}`;
 const child=spawn(process.execPath,['src/server.mjs'],{env:{...process.env,PORT:String(port),DATABASE_PATH:join(folder,'test.db'),GEMINI_API_KEY:'',OPENROUTER_API_KEY:'',AI_PROVIDER:'demo',INTEGRATIONS_MODE:'demo',TRELLO_MODE:'demo',TRELLO_AUTO_DISPATCH:'false',TRELLO_KEY:'',TRELLO_TOKEN:'',APP_ADMIN_TOKEN:'verify-only-token',AUTO_DISPATCH:'false'},stdio:['ignore','pipe','pipe']});
-let stderr='';child.stderr.on('data',data=>stderr+=data);let browser;
+let stderr='';child.stderr.on('data',data=>stderr+=data);let browser,officeChild;
 try {
   await Promise.race([once(child.stdout,'data'),once(child,'exit').then(()=>{throw new Error(stderr || 'El servidor no inició');}),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Timeout del servidor')),10000))]);
   async function request(path,body,expected=200){const res=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer verify-only-token',...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify({actor:'staff_1',...body})});assert.equal(res.status,expected,await res.clone().text());return res.json();}
@@ -285,7 +286,24 @@ try {
   await teamRow('Laura').getByText('Dada de baja',{exact:true}).waitFor();
   await staffPage.reload();await staffPage.locator('#modal input[name="username"]').waitFor();assert.equal(await staffPage.locator('.sidebar').count(),0,'la baja corta el acceso');
   await staffContext.close();console.log('Navegador: cuentas por persona, permisos, cierre de sesión y baja verificados.');
+  // An office created from scratch, on its own server, up to the first unit.
+  const officePath=join(folder,'oficina.db');const {code:officeCode}=createOffice(officePath,{name:'Marta Roldán',phone:'5493511234567'});const officeBase=`http://127.0.0.1:${port+1}`;
+  officeChild=spawn(process.execPath,['src/server.mjs'],{env:{...process.env,PORT:String(port+1),DATABASE_PATH:officePath,GEMINI_API_KEY:'',OPENROUTER_API_KEY:'',AI_PROVIDER:'demo',INTEGRATIONS_MODE:'demo',TRELLO_MODE:'demo',TRELLO_AUTO_DISPATCH:'false',TRELLO_KEY:'',TRELLO_TOKEN:'',APP_ADMIN_TOKEN:'',AUTO_DISPATCH:'false'},stdio:['ignore','pipe','inherit']});await once(officeChild.stdout,'data');
+  const officeContext=await browser.newContext({viewport:{width:1440,height:1000}});const office=await officeContext.newPage();office.on('pageerror',err=>errors.push(err.message));
+  await office.goto(officeBase);
+  for(const key of ['claims','approvals','payments','units','expenses','agenda','settings','home']){await office.locator(`[data-page="${key}"]`).first().click();assert.equal(await office.locator('#page-content h1').count(),1,`la sección ${key} abre vacía`);assert.doesNotMatch(await office.locator('body').innerText(),/undefined|NaN|Datos ficticios|Porres/);}
+  await office.locator('[data-action="assistant-open"]').first().click();assert.equal(await office.locator('#persona option').count(),1);await office.locator('[data-action="assistant-close"]').click();
+  await office.locator('[data-action="new-claim"]').first().click();await office.getByText('Primero agregá un consorcio',{exact:true}).waitFor();assert.equal(await office.locator('#modal').evaluate(x=>x.open),false);
+  await office.screenshot({path:'test-results/oficina-vacia.png',fullPage:true});
+  await office.locator('#first-steps').getByRole('button',{name:'Agregar consorcio',exact:true}).click();
+  for(const [name,value] of Object.entries({id:'50',name:'Edificio Sol',address:'Belgrano 100',bankAccount:'cuenta-sol',bankAlias:'edificio.sol'}))await office.locator(`#modal input[name="${name}"]`).fill(value);
+  await office.getByRole('button',{name:'Crear consorcio',exact:true}).click();await office.getByText(/Edificio Sol: 0% de participación/).waitFor();assert.equal(await office.locator('#building-select').inputValue(),'50');
+  const addUnit=async(code,share)=>{await office.locator('#first-steps').getByRole('button',{name:'Agregar unidad',exact:true}).click();for(const [name,value] of Object.entries({code,name:`Departamento ${code}`,owner:'Titular',email:'titular@example.com',phone:'5493510000000',share,transferAlias:`sol.${code}`}))await office.locator(`#modal input[name="${name}"]`).fill(value);await office.getByRole('button',{name:'Crear unidad',exact:true}).click();await office.locator('#modal').waitFor({state:'hidden'});};
+  await addUnit('01','60');await office.getByText(/Edificio Sol: 60% de participación/).waitFor();await office.screenshot({path:'test-results/oficina-pasos.png',fullPage:true});
+  await addUnit('02','40');await office.locator('#first-steps').waitFor({state:'detached'});
+  await office.locator('[data-action="nav"][data-page="settings"]').first().click();await office.getByRole('button',{name:'Generar código',exact:true}).first().click();await office.locator('#modal .access-code').waitFor();
+  assert.match(officeCode,/^[A-Z2-9]{10}$/);await officeContext.close();console.log('Navegador: oficina creada desde cero, sin datos de ejemplo, hasta quedar lista para liquidar.');
   assert.deepEqual(errors,[]);console.log('Navegador: login, formulario → API → registro visible, chat, navegación y vista móvil verificados sin errores de JavaScript.');
 } finally {
-  if(browser)await browser.close();child.kill('SIGTERM');await once(child,'exit').catch(()=>{});rmSync(folder,{recursive:true,force:true});
+  if(browser)await browser.close();if(officeChild){officeChild.kill('SIGTERM');await once(officeChild,'exit').catch(()=>{});}child.kill('SIGTERM');await once(child,'exit').catch(()=>{});rmSync(folder,{recursive:true,force:true});
 }

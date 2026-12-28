@@ -11,6 +11,8 @@ Abrir **http://localhost:3210**. En Mac también podés ejecutar `Iniciar.comman
 
 Para mostrar la aplicación con datos ficticios y sin servicios externos: `npm run demo`.
 
+Para trabajar con datos propios, sin los ficticios: `npm run oficina` ([guía](docs/GUIA.md#empezar-con-la-oficina-vacía)).
+
 OpenRouter se configura en `.env` con `AI_PROVIDER=openrouter` y
 `OPENROUTER_API_KEY`. Usa DeepSeek V4.1 Flash por `open-inference/fp4`,
 sin proveedores alternativos. Reiniciar tras cambiar la configuración.

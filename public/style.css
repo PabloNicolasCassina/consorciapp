@@ -16,3 +16,5 @@
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #2c614c;outline-offset:3px}
 input:focus,select:focus,textarea:focus{border-color:#8fae9f}
 .profile strong,.profile small,.profile .view-link{display:block}.profile strong{overflow-wrap:anywhere}.profile .view-link{padding-left:0;margin-left:0}
+/* Primeros pasos de una oficina nueva. */
+#first-steps{margin-bottom:24px}#first-steps .activity-row>div{flex:1;min-width:0}

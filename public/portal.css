@@ -79,3 +79,6 @@ tr:has(+ .detail) td { border-bottom: 0; padding-bottom: 4px; }
 .detail .line > :last-child { white-space: nowrap; }
 .detail small { color: var(--muted); }
 .detail .total { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+/* On a phone, neighbouring amounts and dates need room between them. */
+td + td, th + th { padding-left: 10px; }
+@media (max-width: 560px) { table { font-size: 13px; } th.num { white-space: normal; } td:first-child { white-space: normal; } }
