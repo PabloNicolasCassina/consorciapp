@@ -24,7 +24,7 @@ const databasePath=process.env.DATABASE_PATH || resolve(root,'data/consorcio.sql
 const backups=process.env.AUTO_BACKUP==='false'?null:createSchedule(store,databasePath);
 const attempts=createAttempts();
 // Every sign-in goes through here: a blocked origin is refused before any password work.
-function signIn(req,work){const origin=originOf(req);attempts.check(origin);try{return work();}catch(e){attempts.fail(origin);throw e;}}
+function signIn(req,work,resent){const origin=originOf(req);attempts.check(origin);try{return work();}catch(e){attempts.fail(origin,resent);throw e;}}
 // A process killed during a request cannot safely infer whether the provider accepted it.
 store.mutate(s=>{for(const o of s.outbox)if(o.status==='sending'){o.status='uncertain';o.error='El proceso se reinició durante el envío. Verificá el servicio antes de reintentar.';}for(const i of s.inbox)if(i.channel==='whatsapp' && i.status==='processing'){i.status='failed';i.error='El servidor se reinició durante el procesamiento. Revisá el registro antes de reintentar.';}});
 const port=Number(process.env.PORT || 3210);
@@ -101,7 +101,8 @@ const server=http.createServer(async(req,res)=>{
       else if(adminToken){
         const denied={error:'Ingresá la clave de administración',login:'token'};const offered=[req.headers.authorization?.replace(/^Bearer /,''),officeToken].filter(Boolean);
         if(!offered.length)return send(res,401,denied);
-        try{signIn(req,()=>{if(!offered.some(x=>safeEqual(x,adminToken)))throw new Error('Clave inválida');});}catch(e){if(e.status)throw e;return send(res,401,denied);}
+        try{signIn(req,()=>{if(!offered.some(x=>safeEqual(x,adminToken)))throw new Error('Clave inválida');},offered.join('\n'));}
+        catch(e){if(e.status)throw e;if(officeToken)res.setHeader('Set-Cookie',staffCookieHeader(req,'',0));return send(res,401,denied);}
       }
     }
     const residentToken=readCookie(req,'consorcio_vecino');
@@ -137,11 +138,11 @@ const server=http.createServer(async(req,res)=>{
           const unitId=String(input.unitId||'').trim();
           const usesCode=String(input.code??'').trim()!=='';
           let method='PIN';
+          // Choosing a bad PIN is a typo, not a guess: it neither counts nor burns the code.
+          if(usesCode)try{checkPin(input.pin);}catch(e){return send(res,401,{error:e.message});}
           try{signIn(req,()=>{
             if(!store.read().units.some(u=>u.id===unitId))throw new Error('Unidad o PIN inválido');
             if(usesCode){
-              // Validate the new PIN before redeeming, so a typo cannot burn the code.
-              checkPin(input.pin);
               store.auth.redeemCode(unitId,input.code);
               store.auth.setPin(unitId,input.pin);
               method='código de alta';

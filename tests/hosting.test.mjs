@@ -178,12 +178,38 @@ test('publicado y sin cuentas, solo acepta un código; un Host falso no abre el 
 
 test('la clave compartida tampoco se puede adivinar por cabecera ni por cookie', async () => {
   await withServer(async ({ call }) => {
-    for (const [origin, wrong] of [['198.51.100.8', { Authorization: 'Bearer no' }], ['198.51.100.9', { Authorization: '', Cookie: 'consorcio_session=no' }]]) {
+    for (const [origin, wrong] of [['198.51.100.8', i => ({ Authorization: `Bearer no${i}` })], ['198.51.100.9', i => ({ Authorization: '', Cookie: `consorcio_session=no${i}` })]]) {
       const headers = { 'X-Forwarded-For': origin };
-      for (let i = 0; i < MAX_FAILURES; i++) assert.equal((await call('/api/state', { headers: { ...headers, ...wrong } })).status, 401);
+      for (let i = 0; i < MAX_FAILURES; i++) assert.equal((await call('/api/state', { headers: { ...headers, ...wrong(i) } })).status, 401);
       assert.equal((await call('/api/state', { headers })).status, 429, 'ni siquiera con la clave correcta');
     }
     for (let i = 0; i <= MAX_FAILURES; i++) assert.equal((await call('/api/state', { headers: { Authorization: '', 'X-Forwarded-For': '198.51.100.10' } })).status, 401, 'abrir el panel sin clave no cuenta como intento');
+  });
+});
+
+test('una clave vieja que se repite no deja afuera a quien tiene la nueva', async () => {
+  await withServer(async ({ call }) => {
+    for (const old of [{ Authorization: '', Cookie: 'consorcio_session=vieja' }, { Authorization: 'Bearer vieja' }]) {
+      for (let i = 0; i <= MAX_FAILURES; i++) {
+        const denied = await call('/api/state', { headers: old });
+        assert.equal(denied.status, 401);
+        if (old.Cookie) assert.match(denied.setCookie[0], /^consorcio_session=;.*Max-Age=0/, 'el navegador descarta la sesión vieja');
+      }
+    }
+    const entered = await call('/api/login', { method: 'POST', body: { token: 'portal-test-token' }, headers: { Authorization: '' } });
+    assert.equal(entered.status, 200);
+    assert.equal((await call('/api/state', { headers: { Authorization: '', Cookie: entered.setCookie[0].split(';')[0] } })).status, 200);
+  });
+});
+
+test('elegir un PIN inválido no cuenta como intento ni gasta el código; un código falso sí cuenta', async () => {
+  await withServer(async ({ call, dbPath }) => {
+    const store = openStore(dbPath); let code; try { ({ code } = store.auth.issueCode('3001')); } finally { store.close(); }
+    const enter = body => call('/api/portal/login', { method: 'POST', body: { unitId: '3001', ...body }, headers: { 'X-Forwarded-For': '198.51.100.11' } });
+    for (let i = 0; i <= MAX_FAILURES; i++) { const denied = await enter({ code, pin: i % 2 ? '123456' : '12' }); assert.equal(denied.status, 401); assert.match(denied.json.error, /PIN/); }
+    assert.equal((await enter({ code, pin: '482915' })).status, 200);
+    for (let i = 0; i < MAX_FAILURES; i++) assert.equal((await enter({ code: 'NADA', pin: '482915' })).status, 401);
+    assert.equal((await enter({ code: 'NADA', pin: '482915' })).status, 429);
   });
 });
 

@@ -94,4 +94,5 @@ con la app cerrada.
 - **Por conexión:** 20 errores en 15 minutos, sumando oficina, códigos y portal, frenan los
   ingresos desde ahí hasta que se cumpla el plazo. Quien ya ingresó con su cuenta sigue
   trabajando.
-  Reiniciar la app borra este conteo, no los bloqueos por cuenta.
+  Elegir un PIN nuevo inválido no suma, y repetir la misma clave compartida vieja suma una
+  sola vez. Reiniciar la app borra este conteo, no los bloqueos por cuenta.
