@@ -1,0 +1,37 @@
+# Caddy is the only door: the app publishes no port, so it is only reachable from
+# this private network.
+name: consorcio
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?Definí SITE_DOMAIN en .env con el dominio publicado}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    logging: &logs
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "3210"
+      LISTEN_HOST: 0.0.0.0
+      DATABASE_PATH: /app/data/consorcio.sqlite
+    volumes:
+      - data:/app/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3210/portal').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      start_period: 15s
+    logging: *logs
+volumes:
+  data:
+  caddy:

@@ -305,4 +305,15 @@ simulador del asistente no permite actuar como otra persona de la oficina. Baja 
 `PATCH /api/staff/:id`; recuperación con `npm run acceso`. Pruebas en
 `tests/staff-auth.test.mjs`.
 
-Queda del plan: publicación con HTTPS y backup automático.
+## Publicación y respaldos (28 de diciembre de 2026)
+
+Rama `feat/hosting`. `compose.yaml` levanta Caddy (HTTPS automático) y la app, que no
+publica ningún puerto (`LISTEN_HOST` solo se cambia ahí). `src/backup.mjs` hace una copia SQLite diaria
+en `data/backups`, conserva 14 y restaura con `npm run respaldo`; `AUTO_BACKUP=false` lo
+apaga. `src/attempts.mjs` limita fallos por conexión (en memoria) y los bloqueos por cuenta
+y por unidad se duplican hasta una hora. Una petición con `X-Forwarded-For` nunca cuenta
+como local. Probado con contenedores reales y certificado interno en una copia aislada; no
+se publicó en ningún servidor. Guía en `docs/PUBLICAR.md`, pruebas en `tests/hosting.test.mjs`.
+
+El plan del MVP queda completo. Para publicar faltan servidor y dominio, y programar la
+descarga de respaldos a otro lugar.

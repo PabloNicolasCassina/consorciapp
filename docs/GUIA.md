@@ -380,7 +380,8 @@ Para activar el ingreso por persona:
 3. Cada persona abre el panel, toca **Tengo un código** y elige su usuario y contraseña.
 
 El servidor toma de la sesión quién hace cada acción, y así queda en el historial. La
-sesión dura 12 horas. Cinco contraseñas incorrectas bloquean esa cuenta dos minutos.
+sesión dura 12 horas. Cinco contraseñas incorrectas bloquean esa cuenta dos
+minutos, y cada bloqueo siguiente dura el doble, hasta una hora.
 La función limita lo que cada persona puede hacer, no lo que puede ver: todo el equipo ve
 los datos de la oficina y puede exportar el respaldo.
 
@@ -424,5 +425,5 @@ APP_ADMIN_TOKEN y EVE_OPERATOR_ID. No expone shell, archivos ni pagos.
 
 El estado se guarda en SQLite con una fila por entidad y se reensambla como
 documento en memoria: alcanza para una oficina local, no para múltiples réplicas
-ni gran volumen. Producción requiere tablas tipadas, publicación con
-HTTPS, backup automático y revisión contable.
+ni gran volumen. Para publicarla con HTTPS y recuperar
+respaldos, ver [PUBLICAR.md](PUBLICAR.md). Falta la revisión contable.
