@@ -1,6 +1,7 @@
 import { id, now, audit } from './store.mjs';
 import { cents, money, prorate, identifyAmount, parseCSV, validDate, dateAR, integer } from './money.mjs';
 import { EXPENSE_CATEGORIES, isCategory } from './expenses.mjs';
+import { SPECIALTIES, isActive, pickProvider, suggestSpecialty } from './providers.mjs';
 
 export function requireStaff(s, staffId, roles = ['admin', 'operator', 'accountant']) {
   const staff = s.staff.find(x => x.id === staffId && x.active);
@@ -54,7 +55,7 @@ export function createClaim(s, input, actor = 'cliente') {
   queue(s, 'trello', { claimId: claim.id }, `trello:${claim.id}:rev:${claim.revision}`);
   audit(s, input.claimId ? 'Reclamo actualizado' : 'Reclamo registrado', `${claim.id} · ${unit.id} · ${input.channel}`, actor);
   if (s.settings.autoPlumbingApproval !== false && /inundaci[oó]n|inundad|filtraci[oó]n|p[eé]rdida.*agua|agua.*entrando/i.test(text) && claim.priority !== 'critica') {
-    const provider = s.providers.find(p => /plomer/i.test(p.specialty));
+    const provider = pickProvider(s, 'Plomería');
     if (provider) prepareApproval(s, claim.id, provider.id, 'regla:incidente-de-agua');
   }
   return { claim, duplicate: false };
@@ -72,6 +73,35 @@ export function updateClaim(s, claimId, input, actor) {
   touch(c); queue(s, 'trello', { claimId }, `trello:${claimId}:rev:${c.revision}`); audit(s, 'Reclamo editado', claimId, actor); return c;
 }
 
+export function requireActive(provider) {
+  if (!provider || !isActive(provider)) throw Object.assign(new Error('El proveedor está dado de baja; elegí otro en una nueva solicitud'), { status: 409 });
+}
+function providerFields(s, input, current) {
+  const name = String(input.name || '').trim().slice(0, 100); if (!name) throw new Error('Ingresá el nombre del proveedor');
+  if (!SPECIALTIES.includes(input.specialty)) throw new Error('Seleccioná una especialidad válida');
+  const phone = String(input.phone || '').replace(/\D/g, ''); if (!/^\d{10,15}$/.test(phone)) throw new Error('Número inválido: usá código de país y número');
+  // One person can cover two trades, so only the same number for the same trade is a duplicate.
+  if (s.providers.some(p => p !== current && p.phone === phone && p.specialty === input.specialty)) throw new Error('Ese número ya está registrado para esa especialidad');
+  return { name, specialty: input.specialty, phone, consent: !!input.consent, active: input.active !== false };
+}
+export function addProvider(s, input, actor) {
+  requireStaff(s, actor, ['admin']);
+  const p = { id: id('provider'), ...providerFields(s, { ...input, active: true }) };
+  s.providers.push(p); audit(s, 'Proveedor agregado', `${p.name} · ${p.specialty}`, actor); return p;
+}
+export function updateProvider(s, providerId, input, actor) {
+  requireStaff(s, actor, ['admin']);
+  const p = s.providers.find(x => x.id === providerId); if (!p) throw Object.assign(new Error('Proveedor inexistente'), { status: 404 });
+  const wasActive = isActive(p);
+  Object.assign(p, providerFields(s, { ...p, ...input }, p));
+  audit(s, wasActive === p.active ? 'Proveedor actualizado' : p.active ? 'Proveedor reactivado' : 'Proveedor dado de baja', `${p.name} · ${p.specialty}`, actor); return p;
+}
+// A starting point for the office, never a request by itself.
+export function suggestProvider(s, claim) {
+  const specialty = suggestSpecialty([claim.title, ...claim.messages.map(m => m.text)].join('\n'));
+  return { specialty, providerId: (specialty && pickProvider(s, specialty)?.id) || null };
+}
+
 export function requestApproval(s, claimId, providerId, actor) {
   requireStaff(s, actor, ['admin', 'operator']);
   return prepareApproval(s, claimId, providerId, actor);
@@ -79,6 +109,7 @@ export function requestApproval(s, claimId, providerId, actor) {
 function prepareApproval(s, claimId, providerId, actor) {
   const claim = s.claims.find(x => x.id === claimId); const provider = s.providers.find(x => x.id === providerId);
   if (!claim || !provider) throw new Error('Reclamo o proveedor inexistente');
+  requireActive(provider);
   for (const a of s.approvals) if (a.status === 'pending' && a.expiresAt < now()) a.status = 'expired';
   const existing = s.approvals.find(x => x.claimId === claimId && x.providerId === providerId && ['pending', 'approved'].includes(x.status));
   if (existing) {
@@ -101,6 +132,7 @@ export function decideApproval(s, approvalId, decision, actor) {
   const a = s.approvals.find(x => x.id === approvalId); if (!a) throw new Error('Autorización inexistente');
   if (a.status !== 'pending') throw Object.assign(new Error('La solicitud ya fue respondida'), { status: 409 });
   if (a.expiresAt < now()) throw Object.assign(new Error('La autorización venció; creá una nueva solicitud'), { status: 409 });
+  if (decision === 'approve') requireActive(s.providers.find(x => x.id === a.providerId));
   a.status = decision === 'approve' ? 'approved' : 'rejected'; a.actor = staff.id; a.decidedAt = now();
   const c = s.claims.find(x => x.id === a.claimId); c.status = 'en_atencion'; touch(c);
   queue(s, 'trello', { claimId: c.id }, `trello:${c.id}:decision:${a.id}`);

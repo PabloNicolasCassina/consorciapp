@@ -90,6 +90,22 @@ reglas para probar reclamos, saldos y horarios, sin comprensión general del len
    Simular envío no contacta ningún servicio. Las solicitudes vencen a las 24 h
    y una segunda respuesta no genera otro contacto.
 
+### Proveedores
+
+En Configuración → **Agregar proveedor** se cargan nombre, especialidad, WhatsApp y
+consentimiento. Solo Administración puede agregarlos o editarlos. Quien cubre dos
+especialidades se carga una vez por cada una. Desmarcar **Activo** lo da de baja: no
+recibe solicitudes nuevas ni contactos en cola y conserva su historial. Una solicitud
+pendiente de un proveedor dado de baja solo puede rechazarse.
+
+Al solicitar contacto, el panel sugiere un proveedor según el texto del reclamo (gas,
+ascensores, electricidad, plomería o cerrajería), con preferencia por quien registró
+consentimiento. Es una sugerencia por palabras clave y se puede cambiar. Si no reconoce
+la especialidad o falta un proveedor activo, lo avisa y no elige ninguno.
+
+La solicitud **automática** sigue siendo solo para incidentes de agua no críticos. Un
+contacto en cola se envía al número vigente del proveedor, no al que tenía al autorizar.
+
 Los clientes solo consultan su propia unidad. Los incidentes críticos requieren
 atención humana; no se resuelven asignándoles una cita automática.
 

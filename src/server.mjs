@@ -9,6 +9,7 @@ import { reply, identityFor } from './assistant.mjs';
 import { integrationStatus, dispatch, processOutbox, pollGmail, pollStatements, validSignature, ingestWhatsapp, processWhatsapp, availableSlots } from './integrations.mjs';
 import { invoicePDF, isTestInvoice } from './pdf.mjs';
 import { EXPENSE_CATEGORIES } from './expenses.mjs';
+import { SPECIALTIES } from './providers.mjs';
 import { portalState, portalClaim, portalNotice } from './portal.mjs';
 import { checkPin, SESSION_HOURS } from './auth.mjs';
 import { money, cents, dateAR, integer } from './money.mjs';
@@ -74,7 +75,7 @@ const server=http.createServer(async(req,res)=>{
       return send(res,200,portalState(store.read(),residentSession.unitId));
     }
     if(req.method==='GET' && path==='/api/state'){
-      const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),payments:s.payments.map(p=>({...p,inClosedPeriod:domain.inClosedPeriod(s,p)})),expenseCategories:EXPENSE_CATEGORIES,portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
+      const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),payments:s.payments.map(p=>({...p,inClosedPeriod:domain.inClosedPeriod(s,p)})),claims:s.claims.map(c=>({...c,suggested:domain.suggestProvider(s,c)})),specialties:SPECIALTIES,expenseCategories:EXPENSE_CATEGORIES,portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
     }
     if(req.method==='GET' && path==='/api/slots')return send(res,200,await availableSlots(store));
     if(req.method==='GET' && path==='/api/backup'){res.setHeader('Content-Disposition','attachment; filename="consorcio-backup.json"');return send(res,200,backupEnvelope(store.read()));}
@@ -147,6 +148,8 @@ const server=http.createServer(async(req,res)=>{
       }));
       if(path==='/api/claims')return send(res,201,store.mutate(s=>domain.createClaim(s,input,actor)));
       const claimMatch=/^\/api\/claims\/([^/]+)$/.exec(path);if(claimMatch)return send(res,200,store.mutate(s=>domain.updateClaim(s,claimMatch[1],input,actor)));
+      if(path==='/api/providers')return send(res,201,store.mutate(s=>domain.addProvider(s,input,actor)));
+      const providerMatch=/^\/api\/providers\/([^/]+)$/.exec(path);if(providerMatch && req.method==='PATCH')return send(res,200,store.mutate(s=>domain.updateProvider(s,providerMatch[1],input,actor)));
       if(path==='/api/approvals')return send(res,201,store.mutate(s=>domain.requestApproval(s,input.claimId,input.providerId,actor)));
       if(path==='/api/approvals/decide')return send(res,200,store.mutate(s=>domain.decideApproval(s,input.id,input.decision,actor)));
       if(path==='/api/appointments'){
@@ -192,8 +195,6 @@ const server=http.createServer(async(req,res)=>{
         if(input.employeeGroupName!==undefined)s.settings.employeeGroupName=String(input.employeeGroupName).slice(0,100);
         if(input.testInvoices!==undefined)s.settings.testInvoices=!!input.testInvoices;
         if(input.staffId){const staff=s.staff.find(x=>x.id===input.staffId);if(!staff)throw new Error('Empleado inexistente');const phone=String(input.phone || '').replace(/\D/g,'');if(!/^\d{10,15}$/.test(phone)||s.staff.some(x=>x.id!==staff.id && x.phone===phone))throw new Error('Número inválido o duplicado');staff.phone=phone;}
-        if(input.providerConsent!==undefined)s.providers[0].consent=!!input.providerConsent;
-        if(input.providerPhone!==undefined){const phone=String(input.providerPhone).replace(/\D/g,'');if(!/^\d{10,15}$/.test(phone))throw new Error('Número inválido');s.providers[0].phone=phone;}
         if(input.unitId){const u=s.units.find(x=>x.id===input.unitId);if(!u)throw new Error('Unidad inexistente');if(input.aliasVerified!==undefined)u.aliasVerified=!!input.aliasVerified;if(input.transferAlias!==undefined)u.transferAlias=String(input.transferAlias).trim().slice(0,100);if(input.payerId!==undefined)u.payerId=String(input.payerId).trim().slice(0,100);if(input.share!==undefined)u.shareBps=integer(cents(input.share),0,10000);if(input.email!==undefined){if(!/^[^\s<>\r\n]+@[^\s<>\r\n]+\.[^\s<>\r\n]+$/.test(input.email))throw new Error('Email inválido');u.email=input.email;}if(input.phone!==undefined){const phone=String(input.phone).replace(/\D/g,'');if(!/^\d{10,15}$/.test(phone))throw new Error('Número inválido');u.phone=phone;}}
         audit(s,'Configuración actualizada','Referencias, contactos o permisos',actor);return {ok:true};
       }));

@@ -275,5 +275,13 @@ unidad y si lleva la leyenda de prueba (`settings.testInvoices`). Los rubros est
 `src/expenses.mjs`; no hay prorrateo distinto por rubro. Pruebas en
 `tests/expenses.test.mjs`.
 
-Siguiente en el plan del MVP: alta y edición de varios proveedores, y después un modo
-presentación con base propia y Trello apagado.
+## Varios proveedores por especialidad (28 de diciembre de 2026)
+
+Misma rama. Alta, edición y baja lógica (`active`) de proveedores, y sugerencia por
+palabras clave en `src/providers.mjs`, calculada al leer el estado y nunca guardada. La
+solicitud automática sigue limitada a incidentes de agua. Se quitaron `providerPhone` y
+`providerConsent` de `/api/settings`; ahora se usa `/api/providers`. Pruebas en
+`tests/providers.test.mjs`.
+
+Siguiente en el plan del MVP: modo presentación con base propia, fechas relativas a hoy
+y Trello apagado.
