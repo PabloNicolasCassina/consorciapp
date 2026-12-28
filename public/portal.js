@@ -28,6 +28,18 @@ function notice() {
   return `<p class="${message.type === 'ok' ? 'ok' : 'error'}">${esc(message.text)}</p>`;
 }
 
+function expenseRow(invoice) {
+  const { groups, totalCents } = invoice.expenses;
+  if (!groups.length) return '';
+  const share = invoice.shareBps === null ? '' : ` (${(invoice.shareBps / 100).toLocaleString('es-AR')}%)`;
+  return `<tr class="detail"><td colspan="4"><details><summary>En qué se gastó</summary>
+    ${groups.map(group => `<div class="group"><p class="line"><strong>${esc(group.label)}</strong><strong>${money(group.totalCents)}</strong></p>
+      ${group.items.map(item => `<p class="line"><span>${esc(item.description)}${item.supplier || item.receipt ? `<br><small>${esc([item.supplier, item.receipt].filter(Boolean).join(' · '))}</small>` : ''}</span><span>${money(item.amountCents)}</span></p>`).join('')}</div>`).join('')}
+    <p class="line total"><strong>Total del consorcio</strong><strong>${money(totalCents)}</strong></p>
+    <p class="line"><span>Tu participación${share}</span><strong>${money(invoice.currentCents)}</strong></p>
+  </details></td></tr>`;
+}
+
 function renderLogin() {
   app.innerHTML = `
     <div class="top"><div><p class="eyebrow">Portal del vecino</p><h1>Entrá a tu unidad</h1><p>Entrá con tu PIN. La primera vez, o si lo olvidaste, usá el código de alta que te dio la administración.</p></div></div>
@@ -76,7 +88,7 @@ function renderDashboard() {
     <section class="card">
       <h2>Boletas</h2>
       ${invoices.length ? `<table><thead><tr><th>Período</th><th class="num">1.er vencimiento</th><th class="num">2.º vencimiento</th><th></th></tr></thead><tbody>
-        ${invoices.map(invoice => `<tr><td>${esc(invoice.period)}<br><span class="note">vence ${esc(invoice.due1)}</span></td><td class="num">${money(invoice.firstCents)}</td><td class="num">${money(invoice.secondCents)}</td><td class="num"><a href="${esc(invoice.pdfHref)}">PDF</a></td></tr>`).join('')}
+        ${invoices.map(invoice => `<tr><td>${esc(invoice.period)}<br><span class="note">vence ${esc(invoice.due1)}</span></td><td class="num">${money(invoice.firstCents)}</td><td class="num">${money(invoice.secondCents)}</td><td class="num"><a href="${esc(invoice.pdfHref)}">PDF</a></td></tr>${expenseRow(invoice)}`).join('')}
       </tbody></table>` : '<p class="empty">Todavía no hay boletas emitidas.</p>'}
     </section>
     <section class="card">

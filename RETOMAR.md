@@ -265,3 +265,15 @@ período cerrado se acredita como ajuste con fecha actual sin tocar el cierre, y
 avisos del portal pueden marcarse como revisados. Las tres acciones requieren
 administración o contaduría y quedan auditadas. Pruebas en
 `tests/payment-resolution.test.mjs`. El criterio de ajuste debe validarlo el contador.
+
+## Gastos con detalle en la boleta (28 de diciembre de 2026)
+
+Rama `feat/expense-detail`. Los gastos suman rubro, proveedor y comprobante, y se
+corrigen o eliminan hasta emitir su período. El detalle por rubro aparece en una página
+adicional del PDF y en el portal. La boleta guarda al emitirse el porcentaje de la
+unidad y si lleva la leyenda de prueba (`settings.testInvoices`). Los rubros están en
+`src/expenses.mjs`; no hay prorrateo distinto por rubro. Pruebas en
+`tests/expenses.test.mjs`.
+
+Siguiente en el plan del MVP: alta y edición de varios proveedores, y después un modo
+presentación con base propia y Trello apagado.

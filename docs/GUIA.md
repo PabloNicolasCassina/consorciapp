@@ -148,7 +148,8 @@ sesión, la revocación y el alcance por unidad no cambian.
 3. Revisar los otros movimientos y asignarlos a 3003 y 3004 respectivamente.
 4. Consultar las cuentas en Unidades, incluido el saldo de un pago parcial.
 5. En Expensas, cerrar agosto 2026 (corte de ejemplo: 20/09/2026).
-6. Cargar gastos de septiembre, p. ej. mantenimiento por $380.000.
+6. Cargar gastos de septiembre, p. ej. mantenimiento por $380.000, con rubro y,
+   si corresponde, proveedor y comprobante.
 7. Preparar liquidación con dos vencimientos futuros; revisar y aprobar.
 8. Descargar los PDFs y abrir los enlaces del portal local.
 9. Preparar correos genera una entrada por boleta en la bandeja de salida.
@@ -156,6 +157,24 @@ sesión, la revocación y el alcance por unidad no cambian.
 
 Una boleta emitida conserva los valores de emisión. Los pagos posteriores se
 reflejan en la cuenta corriente, sin modificar silenciosamente ese documento.
+
+### Gastos y detalle en la boleta
+
+Cada gasto lleva un rubro y, opcionalmente, proveedor y comprobante. En Expensas →
+Gastos se puede **editar o eliminar** hasta emitir la liquidación de su período;
+después queda bloqueado porque forma parte de boletas emitidas. Las correcciones y
+eliminaciones quedan auditadas con los valores anteriores. Los gastos cargados antes
+de esta versión figuran en "Otros gastos".
+
+El PDF agrega una página con los gastos agrupados por rubro, el total del consorcio y
+la participación de la unidad. El portal muestra lo mismo en **En qué se gastó**.
+Concepto, proveedor y comprobante son visibles para todas las unidades del consorcio:
+no cargar ahí datos personales. Las boletas emitidas antes de esta versión muestran el
+detalle si había gastos cargados, pero no el porcentaje, que entonces no se guardaba.
+
+La leyenda "Versión de prueba" se controla en Configuración → **Leyenda de las
+boletas**. Está activa por defecto y se fija al emitir: cambiarla no altera las
+boletas anteriores.
 
 ## Extracto bancario
 

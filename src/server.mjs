@@ -7,7 +7,8 @@ import { openStore, audit, backupEnvelope } from './store.mjs';
 import * as domain from './domain.mjs';
 import { reply, identityFor } from './assistant.mjs';
 import { integrationStatus, dispatch, processOutbox, pollGmail, pollStatements, validSignature, ingestWhatsapp, processWhatsapp, availableSlots } from './integrations.mjs';
-import { invoicePDF } from './pdf.mjs';
+import { invoicePDF, isTestInvoice } from './pdf.mjs';
+import { EXPENSE_CATEGORIES } from './expenses.mjs';
 import { portalState, portalClaim, portalNotice } from './portal.mjs';
 import { checkPin, SESSION_HOURS } from './auth.mjs';
 import { money, cents, dateAR, integer } from './money.mjs';
@@ -54,7 +55,7 @@ const server=http.createServer(async(req,res)=>{
       const token=path.split('/')[2]?.replace(/\.pdf$/,'');const inv=store.read().invoices.find(x=>safeEqual(x.portalToken,token));
       if(!inv)return send(res,404,'Boleta no encontrada','text/plain');
       if(path.endsWith('.pdf'))return send(res,200,await invoicePDF(store.read(),inv.id),'application/pdf');
-      return send(res,200,`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/style.css"><title>Boleta de expensas</title><main class="portal"><div class="brand-mark">C</div><p class="eyebrow">PORTAL DE PRUEBA</p><h1>Expensas ${escape(inv.period)}</h1><p>Unidad ${escape(inv.unitId)}</p><h2>${escape(money(inv.totalCents))}</h2><p>Primer vencimiento: ${escape(inv.due1)}</p><a class="button primary" href="/boletas/${escape(token)}.pdf">Descargar boleta PDF</a><p class="muted">Documento emitido. Los pagos posteriores se consultan en cuenta corriente.</p></main></html>`,'text/html; charset=utf-8');
+      return send(res,200,`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/style.css"><title>Boleta de expensas</title><main class="portal"><div class="brand-mark">C</div><p class="eyebrow">${isTestInvoice(inv)?'PORTAL DE PRUEBA':'BOLETA DE EXPENSAS'}</p><h1>Expensas ${escape(inv.period)}</h1><p>Unidad ${escape(inv.unitId)}</p><h2>${escape(money(inv.totalCents))}</h2><p>Primer vencimiento: ${escape(inv.due1)}</p><a class="button primary" href="/boletas/${escape(token)}.pdf">Descargar boleta PDF</a><p class="muted">Documento emitido. Los pagos posteriores se consultan en cuenta corriente.</p></main></html>`,'text/html; charset=utf-8');
     }
     const adminToken=process.env.APP_ADMIN_TOKEN;
     if(path==='/api/login' && req.method==='POST'){
@@ -73,7 +74,7 @@ const server=http.createServer(async(req,res)=>{
       return send(res,200,portalState(store.read(),residentSession.unitId));
     }
     if(req.method==='GET' && path==='/api/state'){
-      const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),payments:s.payments.map(p=>({...p,inClosedPeriod:domain.inClosedPeriod(s,p)})),portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
+      const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),payments:s.payments.map(p=>({...p,inClosedPeriod:domain.inClosedPeriod(s,p)})),expenseCategories:EXPENSE_CATEGORIES,portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
     }
     if(req.method==='GET' && path==='/api/slots')return send(res,200,await availableSlots(store));
     if(req.method==='GET' && path==='/api/backup'){res.setHeader('Content-Disposition','attachment; filename="consorcio-backup.json"');return send(res,200,backupEnvelope(store.read()));}
@@ -158,6 +159,8 @@ const server=http.createServer(async(req,res)=>{
       if(path==='/api/payments/credit')return send(res,200,store.mutate(s=>domain.creditLatePayment(s,input,actor)));
       if(path==='/api/notices/review')return send(res,200,store.mutate(s=>domain.reviewNotice(s,input.id,actor)));
       if(path==='/api/payments/reconcile')return send(res,200,store.mutate(s=>domain.reconcileExact(s,input.buildingId,actor)));
+      if(path==='/api/expenses/delete')return send(res,200,store.mutate(s=>domain.deleteExpense(s,input.id,actor)));
+      const expenseMatch=/^\/api\/expenses\/([^/]+)$/.exec(path);if(expenseMatch && req.method==='PATCH')return send(res,200,store.mutate(s=>domain.updateExpense(s,expenseMatch[1],input,actor)));
       if(path==='/api/expenses')return send(res,201,store.mutate(s=>domain.addExpense(s,input,actor)));
       if(path==='/api/liquidations/preview'){domain.requireStaff(store.read(),actor,['admin','accountant']);return send(res,200,domain.previewLiquidation(store.read(),input));}
       if(path==='/api/liquidations/issue')return send(res,201,store.mutate(s=>domain.issueLiquidation(s,input,actor)));
@@ -187,6 +190,7 @@ const server=http.createServer(async(req,res)=>{
       if(path==='/api/settings')return send(res,200,store.mutate(s=>{
         domain.requireStaff(s,actor,['admin']);
         if(input.employeeGroupName!==undefined)s.settings.employeeGroupName=String(input.employeeGroupName).slice(0,100);
+        if(input.testInvoices!==undefined)s.settings.testInvoices=!!input.testInvoices;
         if(input.staffId){const staff=s.staff.find(x=>x.id===input.staffId);if(!staff)throw new Error('Empleado inexistente');const phone=String(input.phone || '').replace(/\D/g,'');if(!/^\d{10,15}$/.test(phone)||s.staff.some(x=>x.id!==staff.id && x.phone===phone))throw new Error('Número inválido o duplicado');staff.phone=phone;}
         if(input.providerConsent!==undefined)s.providers[0].consent=!!input.providerConsent;
         if(input.providerPhone!==undefined){const phone=String(input.providerPhone).replace(/\D/g,'');if(!/^\d{10,15}$/.test(phone))throw new Error('Número inválido');s.providers[0].phone=phone;}
