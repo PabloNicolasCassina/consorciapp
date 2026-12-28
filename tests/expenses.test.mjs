@@ -135,6 +135,30 @@ test('la leyenda de prueba se decide al emitir y no cambia boletas anteriores', 
   assert.equal(marked('FAC-202609-3001'), false);
 });
 
+test('corregir otro dato de un gasto conserva el importe exacto', () => {
+  const s = seed();
+  const expense = d.addExpense(s, PUMP, 'staff_2');
+  for (const amount of [1, 10, 100, 1999, 100000, 12345678, 99999999999]) {
+    expense.amount = amount;
+    d.updateExpense(s, expense.id, { supplier: `Proveedor ${amount}` }, 'staff_2');
+    assert.equal(expense.amount, amount);
+    assert.equal(expense.supplier, `Proveedor ${amount}`);
+  }
+});
+
+test('la boleta web y el PDF muestran el vencimiento con el mismo formato', async () => {
+  await withServer(async ({ call }) => {
+    const { invoices } = (await call('/api/state')).json;
+    const invoice = invoices[0];
+    const [year, month, day] = invoice.due1.split('-');
+    const page = await call(`/boletas/${invoice.portalToken}`);
+    assert.equal(page.status, 200);
+    assert.ok(page.text.includes(`Primer vencimiento: ${day}/${month}/${year}`), page.text);
+    assert.ok(!page.text.includes(invoice.due1));
+    assert.ok(texts(seed(), seed().invoices[0].id).includes(`Primer vencimiento: ${seed().invoices[0].due1.split('-').reverse().join('/')}`));
+  });
+});
+
 test('el portal entrega el detalle de cada boleta sin datos internos', () => {
   const s = issued();
   const [current, previous] = portalState(s, '3001').invoices;

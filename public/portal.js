@@ -88,7 +88,7 @@ function renderDashboard() {
     <section class="card">
       <h2>Boletas</h2>
       ${invoices.length ? `<table><thead><tr><th>Período</th><th class="num">1.er vencimiento</th><th class="num">2.º vencimiento</th><th></th></tr></thead><tbody>
-        ${invoices.map(invoice => `<tr><td>${esc(invoice.period)}<br><span class="note">vence ${esc(invoice.due1)}</span></td><td class="num">${money(invoice.firstCents)}</td><td class="num">${money(invoice.secondCents)}</td><td class="num"><a href="${esc(invoice.pdfHref)}">PDF</a></td></tr>${expenseRow(invoice)}`).join('')}
+        ${invoices.map(invoice => `<tr><td>${esc(invoice.period)}<br><span class="note">vence ${esc(invoice.due1.split('-').reverse().join('/'))}</span></td><td class="num">${money(invoice.firstCents)}</td><td class="num">${money(invoice.secondCents)}</td><td class="num"><a href="${esc(invoice.pdfHref)}">PDF</a></td></tr>${expenseRow(invoice)}`).join('')}
       </tbody></table>` : '<p class="empty">Todavía no hay boletas emitidas.</p>'}
     </section>
     <section class="card">

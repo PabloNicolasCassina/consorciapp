@@ -7,7 +7,7 @@ import { openStore, audit, backupEnvelope } from './store.mjs';
 import * as domain from './domain.mjs';
 import { reply, identityFor } from './assistant.mjs';
 import { integrationStatus, dispatch, processOutbox, pollGmail, pollStatements, validSignature, ingestWhatsapp, processWhatsapp, availableSlots } from './integrations.mjs';
-import { invoicePDF, isTestInvoice } from './pdf.mjs';
+import { dayMonthYear, invoicePDF, isTestInvoice } from './pdf.mjs';
 import { EXPENSE_CATEGORIES } from './expenses.mjs';
 import { SPECIALTIES } from './providers.mjs';
 import { portalState, portalClaim, portalNotice } from './portal.mjs';
@@ -56,7 +56,7 @@ const server=http.createServer(async(req,res)=>{
       const token=path.split('/')[2]?.replace(/\.pdf$/,'');const inv=store.read().invoices.find(x=>safeEqual(x.portalToken,token));
       if(!inv)return send(res,404,'Boleta no encontrada','text/plain');
       if(path.endsWith('.pdf'))return send(res,200,await invoicePDF(store.read(),inv.id),'application/pdf');
-      return send(res,200,`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/style.css"><title>Boleta de expensas</title><main class="portal"><div class="brand-mark">C</div><p class="eyebrow">${isTestInvoice(inv)?'PORTAL DE PRUEBA':'BOLETA DE EXPENSAS'}</p><h1>Expensas ${escape(inv.period)}</h1><p>Unidad ${escape(inv.unitId)}</p><h2>${escape(money(inv.totalCents))}</h2><p>Primer vencimiento: ${escape(inv.due1)}</p><a class="button primary" href="/boletas/${escape(token)}.pdf">Descargar boleta PDF</a><p class="muted">Documento emitido. Los pagos posteriores se consultan en cuenta corriente.</p></main></html>`,'text/html; charset=utf-8');
+      return send(res,200,`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/style.css"><title>Boleta de expensas</title><main class="portal"><div class="brand-mark">C</div><p class="eyebrow">${isTestInvoice(inv)?'PORTAL DE PRUEBA':'BOLETA DE EXPENSAS'}</p><h1>Expensas ${escape(inv.period)}</h1><p>Unidad ${escape(inv.unitId)}</p><h2>${escape(money(inv.totalCents))}</h2><p>Primer vencimiento: ${escape(dayMonthYear(inv.due1))}</p><a class="button primary" href="/boletas/${escape(token)}.pdf">Descargar boleta PDF</a><p class="muted">Documento emitido. Los pagos posteriores se consultan en cuenta corriente.</p></main></html>`,'text/html; charset=utf-8');
     }
     const adminToken=process.env.APP_ADMIN_TOKEN;
     if(path==='/api/login' && req.method==='POST'){
@@ -192,6 +192,7 @@ const server=http.createServer(async(req,res)=>{
       }
       if(path==='/api/settings')return send(res,200,store.mutate(s=>{
         domain.requireStaff(s,actor,['admin']);
+        if(input.providerPhone!==undefined || input.providerConsent!==undefined)throw new Error('Los datos del proveedor se cambian en /api/providers');
         if(input.employeeGroupName!==undefined)s.settings.employeeGroupName=String(input.employeeGroupName).slice(0,100);
         if(input.testInvoices!==undefined)s.settings.testInvoices=!!input.testInvoices;
         if(input.staffId){const staff=s.staff.find(x=>x.id===input.staffId);if(!staff)throw new Error('Empleado inexistente');const phone=String(input.phone || '').replace(/\D/g,'');if(!/^\d{10,15}$/.test(phone)||s.staff.some(x=>x.id!==staff.id && x.phone===phone))throw new Error('Número inválido o duplicado');staff.phone=phone;}

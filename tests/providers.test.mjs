@@ -121,3 +121,22 @@ test('proveedores por HTTP: alta, edición, permisos y sugerencia calculada', as
     assert.ok(!(await call('/api/backup')).text.includes('"suggested"'), 'la sugerencia se calcula, no se guarda');
   });
 });
+
+test('la configuración rechaza los datos de proveedor de la ruta anterior sin guardar nada', async () => {
+  await withServer(async ({ call }) => {
+    const send = body => call('/api/settings', { method: 'POST', body: { actor: 'staff_1', ...body } });
+    const before = (await call('/api/state')).json;
+    for (const old of [{ providerPhone: '5493519999999' }, { providerConsent: false }]) {
+      const rejected = await send({ ...old, employeeGroupName: 'No debe guardarse' });
+      assert.equal(rejected.status, 400, rejected.text);
+      assert.match(rejected.json.error, /\/api\/providers/);
+      assert.equal((await send({ ...old, actor: 'staff_3' })).status, 403);
+    }
+    const after = (await call('/api/state')).json;
+    assert.deepEqual(after.settings, before.settings);
+    assert.deepEqual(after.providers, before.providers);
+    assert.equal(after.audit.length, before.audit.length);
+    assert.equal((await send({ employeeGroupName: 'Guardia' })).status, 200);
+    assert.equal((await call('/api/state')).json.settings.employeeGroupName, 'Guardia');
+  });
+});

@@ -280,7 +280,7 @@ unidad y si lleva la leyenda de prueba (`settings.testInvoices`). Los rubros est
 Misma rama. Alta, edición y baja lógica (`active`) de proveedores, y sugerencia por
 palabras clave en `src/providers.mjs`, calculada al leer el estado y nunca guardada. La
 solicitud automática sigue limitada a incidentes de agua. Se quitaron `providerPhone` y
-`providerConsent` de `/api/settings`; ahora se usa `/api/providers`. Pruebas en
+`providerConsent` de `/api/settings`, que ahora los rechaza; se usa `/api/providers`. Pruebas en
 `tests/providers.test.mjs`.
 
 ## Modo presentación (28 de diciembre de 2026)

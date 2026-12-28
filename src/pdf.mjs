@@ -4,7 +4,7 @@ import { expenseDetail } from './expenses.mjs';
 
 const LEFT = 48, RIGHT = 547, BOTTOM = 70;
 const COLORS = { green: rgb(.12,.27,.22), gray: rgb(.40,.43,.42), mint: rgb(.8,.9,.84), white: rgb(1,1,1) };
-const dayMonthYear = value => String(value).split('-').reverse().join('/');
+export const dayMonthYear = value => String(value).split('-').reverse().join('/');
 
 // Invoices issued before the setting existed keep the test legend they were issued with.
 export const isTestInvoice = inv => inv.testMark !== false;
