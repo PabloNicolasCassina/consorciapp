@@ -72,8 +72,8 @@ extracto real para confirmar referencias por unidad/alias del mismo consorcio.
 La regla contable propuesta necesita revisión del contador. No hay categorías
 particulares de expensas ni contabilidad fiscal.
 
-El panel es una consola administrativa local con simulación de roles, no un
-login multiusuario de producción. APP_ADMIN_TOKEN debe configurarse antes de
+El panel era entonces una consola administrativa local con simulación de roles, no un
+login multiusuario de producción (ver “Login por persona”). APP_ADMIN_TOKEN debe configurarse antes de
 exponer por túnel/proxy. Faltan OAuth guiado, autenticación individual, tablas
 relacionales para escalar, backup/restauración operativa y despliegue.
 
@@ -292,5 +292,17 @@ externos apagados. Se niega a reemplazar una base que no sea de presentación. C
 con el `.env` local, que tiene Trello activo: el reclamo nuevo no salió y la base
 habitual no cambió. Pruebas en `tests/presentation.test.mjs`.
 
-Con esto termina lo necesario para mostrarlo desde esta computadora. Quedan del plan:
-login por persona y publicación con HTTPS y backup automático.
+Con esto termina lo necesario para mostrarlo desde esta computadora.
+
+## Login por persona (28 de diciembre de 2026)
+
+Rama `feat/staff-login`. `src/staff-auth.mjs` guarda cuentas, códigos y sesiones en tablas
+propias (`staff_credentials`, `staff_invites`, `staff_sessions`), fuera del estado y del
+respaldo. Sin cuentas todo sigue igual que antes, incluida la presentación. Con la primera
+cuenta, que debe ser de administración, `APP_ADMIN_TOKEN` deja de abrir el panel y
+`src/server.mjs` toma el actor de la sesión e ignora el que declare el navegador. El
+simulador del asistente no permite actuar como otra persona de la oficina. Baja lógica en
+`PATCH /api/staff/:id`; recuperación con `npm run acceso`. Pruebas en
+`tests/staff-auth.test.mjs`.
+
+Queda del plan: publicación con HTTPS y backup automático.

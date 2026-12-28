@@ -12,6 +12,7 @@ import { EXPENSE_CATEGORIES } from './expenses.mjs';
 import { SPECIALTIES } from './providers.mjs';
 import { portalState, portalClaim, portalNotice } from './portal.mjs';
 import { checkPin, SESSION_HOURS } from './auth.mjs';
+import { STAFF_SESSION_HOURS } from './staff-auth.mjs';
 import { money, cents, dateAR, integer } from './money.mjs';
 import { id } from './store.mjs';
 
@@ -29,6 +30,9 @@ async function rawBody(req){let body=Buffer.alloc(0);for await(const part of req
 // The server only listens on loopback, so this header can only come from a local proxy or tunnel.
 const secureFlag=req=>req.socket.encrypted || req.headers['x-forwarded-proto']==='https'?'; Secure':'';
 const residentCookieHeader=(req,token,maxAge=SESSION_HOURS*3600)=>`consorcio_vecino=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureFlag(req)}`;
+const staffCookieHeader=(req,token,maxAge=STAFF_SESSION_HOURS*3600)=>`consorcio_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureFlag(req)}`;
+// A malformed cookie counts as no cookie.
+const readCookie=(req,name)=>{const value=req.headers.cookie?.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))?.[1];try{return value?decodeURIComponent(value):'';}catch{return '';}};
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const server=http.createServer(async(req,res)=>{
   try{
@@ -39,7 +43,10 @@ const server=http.createServer(async(req,res)=>{
     // The resident portal authenticates with its own cookie, never with APP_ADMIN_TOKEN.
     const resident=path==='/portal'||path==='/portal.js'||path==='/portal.css'||path==='/api/portal'||(path.startsWith('/api/portal/') && path!=='/api/portal/revoke');
     const invoiceLink=path.startsWith('/boletas/');
-    if(!localHost && !publicWebhook && !resident && !invoiceLink && !process.env.APP_ADMIN_TOKEN)return send(res,403,{error:'El panel remoto requiere APP_ADMIN_TOKEN'});
+    // With the first office account the shared key stops working and every action
+    // belongs to whoever signed in. Without accounts the panel is a local prototype.
+    const accounts=store.staffAuth.enabled();
+    if(!localHost && !publicWebhook && !resident && !invoiceLink && !accounts && !process.env.APP_ADMIN_TOKEN)return send(res,403,{error:'El panel remoto requiere cuentas de la oficina o APP_ADMIN_TOKEN'});
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}` && req.headers.origin!==`https://${req.headers.host}`)return send(res,403,{error:'Origen no autorizado'});
     if(publicWebhook){
       if(req.method==='GET'){
@@ -59,14 +66,33 @@ const server=http.createServer(async(req,res)=>{
       return send(res,200,`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/style.css"><title>Boleta de expensas</title><main class="portal"><div class="brand-mark">C</div><p class="eyebrow">${isTestInvoice(inv)?'PORTAL DE PRUEBA':'BOLETA DE EXPENSAS'}</p><h1>Expensas ${escape(inv.period)}</h1><p>Unidad ${escape(inv.unitId)}</p><h2>${escape(money(inv.totalCents))}</h2><p>Primer vencimiento: ${escape(dayMonthYear(inv.due1))}</p><a class="button primary" href="/boletas/${escape(token)}.pdf">Descargar boleta PDF</a><p class="muted">Documento emitido. Los pagos posteriores se consultan en cuenta corriente.</p></main></html>`,'text/html; charset=utf-8');
     }
     const adminToken=process.env.APP_ADMIN_TOKEN;
+    const officeToken=readCookie(req,'consorcio_session');
     if(path==='/api/login' && req.method==='POST'){
-      const input=JSON.parse((await rawBody(req)).toString());if(!adminToken || !safeEqual(input.token,adminToken))return send(res,401,{error:'Clave inválida'});
-      res.setHeader('Set-Cookie',`consorcio_session=${encodeURIComponent(adminToken)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${secureFlag(req)}`);return send(res,200,{ok:true});
+      const input=JSON.parse((await rawBody(req)).toString()) || {};
+      if(accounts){
+        let session;try{session=store.staffAuth.login(store.read().staff,input);}catch(e){return send(res,401,{error:e.message,login:'accounts'});}
+        store.mutate(s=>audit(s,'Ingreso a la oficina','Usuario y contraseña',session.staffId));
+        res.setHeader('Set-Cookie',staffCookieHeader(req,session.token));return send(res,200,{ok:true});
+      }
+      if(!adminToken || !safeEqual(input.token,adminToken))return send(res,401,{error:'Clave inválida'});
+      res.setHeader('Set-Cookie',staffCookieHeader(req,adminToken,28800));return send(res,200,{ok:true});
     }
-    const cookie=req.headers.cookie?.match(/(?:^|;\s*)consorcio_session=([^;]+)/)?.[1];
-    if(path.startsWith('/api/') && !resident && adminToken && !safeEqual(req.headers.authorization?.replace(/^Bearer /,''),adminToken) && !safeEqual(cookie?decodeURIComponent(cookie):'',adminToken))return send(res,401,{error:'Ingresá la clave de administración'});
-    const residentCookie=req.headers.cookie?.match(/(?:^|;\s*)consorcio_vecino=([^;]+)/)?.[1];
-    const residentToken=residentCookie?decodeURIComponent(residentCookie):'';
+    // The one-time code is the credential here, so this route works without a session.
+    if(path==='/api/access/redeem' && req.method==='POST'){
+      const input=JSON.parse((await rawBody(req)).toString()) || {};const session=store.staffAuth.redeem(store.read().staff,input);
+      store.mutate(s=>audit(s,'Cuenta de la oficina configurada','Código de un solo uso',session.staffId));
+      res.setHeader('Set-Cookie',staffCookieHeader(req,session.token));return send(res,200,{ok:true});
+    }
+    if(path==='/api/logout' && req.method==='POST'){
+      if(officeToken)store.staffAuth.closeSession(officeToken);
+      res.setHeader('Set-Cookie',staffCookieHeader(req,'',0));return send(res,200,{ok:true});
+    }
+    const office=accounts && path.startsWith('/api/') && !resident?store.staffAuth.sessionFrom(officeToken,store.read().staff):null;
+    if(path.startsWith('/api/') && !resident){
+      if(accounts){if(!office)return send(res,401,{error:'Ingresá con tu usuario y contraseña',login:'accounts'});}
+      else if(adminToken && !safeEqual(req.headers.authorization?.replace(/^Bearer /,''),adminToken) && !safeEqual(officeToken,adminToken))return send(res,401,{error:'Ingresá la clave de administración',login:'token'});
+    }
+    const residentToken=readCookie(req,'consorcio_vecino');
     const residentSession=residentToken?store.auth.sessionFrom(residentToken):null;
     // The browser drops the cookie on its own Max-Age, so a renewed session must renew it too.
     if(residentSession?.renewed)res.setHeader('Set-Cookie',residentCookieHeader(req,residentToken));
@@ -75,14 +101,17 @@ const server=http.createServer(async(req,res)=>{
       return send(res,200,portalState(store.read(),residentSession.unitId));
     }
     if(req.method==='GET' && path==='/api/state'){
-      const s=store.read();return send(res,200,{...s,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),payments:s.payments.map(p=>({...p,inClosedPeriod:domain.inClosedPeriod(s,p)})),claims:s.claims.map(c=>({...c,suggested:domain.suggestProvider(s,c)})),specialties:SPECIALTIES,expenseCategories:EXPENSE_CATEGORIES,portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
+      const s=store.read();const staffAccess=!office || s.staff.find(x=>x.id===office.staffId).role==='admin'?store.staffAuth.summary():{};
+      return send(res,200,{...s,session:{mode:accounts?'accounts':'shared',staffId:office?.staffId??null},staffAccess,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),payments:s.payments.map(p=>({...p,inClosedPeriod:domain.inClosedPeriod(s,p)})),claims:s.claims.map(c=>({...c,suggested:domain.suggestProvider(s,c)})),specialties:SPECIALTIES,expenseCategories:EXPENSE_CATEGORIES,portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
     }
     if(req.method==='GET' && path==='/api/slots')return send(res,200,await availableSlots(store));
     if(req.method==='GET' && path==='/api/backup'){res.setHeader('Content-Disposition','attachment; filename="consorcio-backup.json"');return send(res,200,backupEnvelope(store.read()));}
     const pdfMatch=/^\/api\/invoices\/([^/]+)\.pdf$/.exec(path);
     if(req.method==='GET' && pdfMatch)return send(res,200,await invoicePDF(store.read(),pdfMatch[1]),'application/pdf');
     if(path.startsWith('/api/') && ['POST','PATCH'].includes(req.method)){
-      const input=JSON.parse((await rawBody(req)).toString() || '{}');const actor=input.actor || 'staff_1';
+      const input=JSON.parse((await rawBody(req)).toString() || '{}');
+      // With accounts, who acts comes from the session: a declared actor is ignored.
+      const actor=accounts?office?.staffId:input.actor || 'staff_1';
       if(path==='/api/portal/revoke'){
         domain.requireStaff(store.read(),actor,['admin','operator']);
         const unitId=String(input.unitId||'');
@@ -125,6 +154,9 @@ const server=http.createServer(async(req,res)=>{
       }
       if(path==='/api/assistant'){
         const identity=identityFor(store.read(),String(input.sender || ''),input.channel || 'whatsapp');
+        // The simulator must not lend someone else's permissions.
+        if(accounts && identity.kind==='staff' && identity.staffId!==actor)return send(res,403,{error:'Solo podés usar el asistente con tu propia identidad de la oficina'});
+        if(accounts && identity.kind==='client')store.mutate(s=>audit(s,'Conversación de cliente simulada',identity.unitId,actor));
         const result=await reply(store,identity,String(input.text || ''),{forceDemo:!!input.forceDemo});return send(res,200,result);
       }
       domain.requireStaff(store.read(),actor);
@@ -142,6 +174,17 @@ const server=http.createServer(async(req,res)=>{
         domain.requireStaff(s,actor,['admin']);if(!input.name?.trim()||!/^\d{10,15}$/.test(input.phone || '')||!['admin','accountant','operator'].includes(input.role)||s.staff.some(x=>x.phone===input.phone))throw new Error('Nombre, número o función inválidos');
         const staff={id:id('staff'),name:input.name.trim().slice(0,100),phone:input.phone,role:input.role,active:true};s.staff.push(staff);audit(s,'Persona autorizada agregada',staff.name,actor);return staff;
       }));
+      if(path==='/api/access/invite')return send(res,201,(()=>{
+        const s=store.read();domain.requireStaff(s,actor,['admin']);const person=s.staff.find(x=>x.id===input.staffId);const invite=store.staffAuth.invite(person);
+        store.mutate(s=>audit(s,'Código de acceso a la oficina generado',person.name,actor));return {staffId:person.id,...invite};
+      })());
+      const staffMatch=/^\/api\/staff\/([^/]+)$/.exec(path);if(staffMatch && req.method==='PATCH'){
+        const before=store.read().staff.find(x=>x.id===staffMatch[1])?.active;
+        const person=store.mutate(s=>domain.setStaffActive(s,staffMatch[1],input.active,actor));
+        // Also when reactivating: a restored backup can leave an old account behind.
+        if(!person.active || !before)store.staffAuth.revoke(person.id);
+        return send(res,200,person);
+      }
       if(path==='/api/adjustments')return send(res,201,store.mutate(s=>{
         domain.requireStaff(s,actor,['admin','accountant']);if(!s.units.some(u=>u.id===input.unitId)||String(input.description||'').trim().length<10)throw new Error('Seleccioná unidad y explicá el motivo del ajuste');
         const amount=cents(input.amount);if(!amount)throw new Error('El ajuste no puede ser cero');const entry={id:id('ledger'),unitId:input.unitId,period:dateAR().slice(0,7),date:dateAR(),type:'adjustment',amount,description:input.description.trim().slice(0,300),approvedBy:actor};s.ledger.push(entry);audit(s,'Ajuste contable registrado',`${input.unitId} · ${money(amount)} · ${entry.description}`,actor);return entry;

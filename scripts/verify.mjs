@@ -255,6 +255,36 @@ try {
   assert.equal(await residentPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'El portal móvil tiene desborde horizontal');
   await residentPage.screenshot({path:'test-results/portal-mobile.png',fullPage:true});
   console.log('Navegador: portal del vecino con código de acceso, saldo, boletas y vista móvil verificados.');
+  // Last on purpose: the first account ends the shared key used by the steps above.
+  await page.setViewportSize({width:1440,height:1000});await page.locator('[data-page="settings"]').first().click();
+  const teamRow=name=>page.locator('.activity-row').filter({hasText:name});
+  assert.equal(await page.getByRole('button',{name:'Generar código',exact:true}).count(),1,'sin cuentas solo se invita a administración');
+  await teamRow('Administración').getByRole('button',{name:'Generar código',exact:true}).click();
+  await page.getByRole('button',{name:'Usarlo ahora',exact:true}).click();
+  const fillAccess=async(target,username)=>{await target.locator('#modal input[name="username"]').fill(username);await target.locator('#modal input[name="password"]').fill('tres gatos verdes');};
+  await fillAccess(page,'admin');await page.locator('#modal input[name="repeat"]').fill('otra');
+  await page.getByRole('button',{name:'Crear acceso',exact:true}).click();await page.getByText('Las contraseñas no coinciden',{exact:true}).waitFor();
+  await page.locator('#modal input[name="repeat"]').fill('tres gatos verdes');await page.getByRole('button',{name:'Crear acceso',exact:true}).click();
+  await page.locator('#signed-in').filter({hasText:'Administración'}).waitFor();assert.equal(await page.locator('#actor-select').count(),0);
+  assert.equal((await fetch(base+'/api/state',{headers:{Authorization:'Bearer verify-only-token'}})).status,401,'la clave compartida ya no abre el panel');
+  assert.equal(await page.evaluate(()=>{const bar=document.querySelector('.sidebar').getBoundingClientRect().right;return [...document.querySelectorAll('.profile *')].every(x=>x.getBoundingClientRect().right<=bar);}),true,'el perfil entra en la barra lateral');
+  await page.screenshot({path:'test-results/equipo.png',clip:{x:0,y:600,width:900,height:400}});
+  await teamRow('Laura').getByRole('button',{name:'Generar código',exact:true}).click();const staffCode=(await page.locator('#modal .access-code').textContent()).trim();
+  await page.locator('[data-action="modal-close"]').first().click();
+  const staffContext=await browser.newContext({viewport:{width:390,height:844}});const staffPage=await staffContext.newPage();staffPage.on('pageerror',err=>errors.push(err.message));
+  await staffPage.goto(base);await staffPage.getByRole('button',{name:'Tengo un código',exact:true}).click();
+  await staffPage.locator('#modal input[name="code"]').fill(staffCode);await fillAccess(staffPage,'laura');await staffPage.locator('#modal input[name="repeat"]').fill('tres gatos verdes');
+  await staffPage.getByRole('button',{name:'Crear acceso',exact:true}).click();await staffPage.getByRole('heading',{name:'Tu oficina, en orden.'}).waitFor();
+  await staffPage.locator('[data-page="settings"]').first().click();assert.equal(await staffPage.getByRole('button',{name:'Generar código',exact:true}).count(),0,'solo administración invita');
+  await staffPage.getByRole('button',{name:'Cerrar sesión',exact:true}).last().click();await staffPage.locator('#modal input[name="username"]').waitFor();
+  await staffPage.screenshot({path:'test-results/ingreso-mobile.png',fullPage:true});
+  await fillAccess(staffPage,'laura');await staffPage.locator('#modal input[name="password"]').fill('equivocada');await staffPage.locator('#modal button[type=submit]').click();
+  await staffPage.getByText('Usuario o contraseña incorrectos').waitFor();assert.equal(await staffPage.locator('#modal input[name="username"]').inputValue(),'laura','un error no borra el usuario');
+  await fillAccess(staffPage,'laura');await staffPage.locator('#modal button[type=submit]').click();await staffPage.getByRole('heading',{name:'Tu oficina, en orden.'}).waitFor();
+  await teamRow('Laura').getByRole('button',{name:'Editar',exact:true}).click();await page.locator('#modal input[name="active"]').uncheck();await page.getByRole('button',{name:'Guardar',exact:true}).click();
+  await teamRow('Laura').getByText('Dada de baja',{exact:true}).waitFor();
+  await staffPage.reload();await staffPage.locator('#modal input[name="username"]').waitFor();assert.equal(await staffPage.locator('.sidebar').count(),0,'la baja corta el acceso');
+  await staffContext.close();console.log('Navegador: cuentas por persona, permisos, cierre de sesión y baja verificados.');
   assert.deepEqual(errors,[]);console.log('Navegador: login, formulario → API → registro visible, chat, navegación y vista móvil verificados sin errores de JavaScript.');
 } finally {
   if(browser)await browser.close();child.kill('SIGTERM');await once(child,'exit').catch(()=>{});rmSync(folder,{recursive:true,force:true});
