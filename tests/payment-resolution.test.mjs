@@ -6,6 +6,7 @@ import { dateAR } from '../src/money.mjs';
 import { portalState } from '../src/portal.mjs';
 
 const REASON = 'Intereses acreditados por el banco';
+// Due dates must be in the future when the preview runs, so they are far from the period.
 const NEXT = { buildingId: '30', period: '2026-11', due1: '2027-11-10', due2: '2027-11-20' };
 
 function withPayment(date, { closed = true } = {}) {

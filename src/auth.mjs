@@ -6,7 +6,7 @@ import { id, now } from './store.mjs';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 10;
 const CODE_MINUTES = 15;
-const SESSION_HOURS = 720;
+export const SESSION_HOURS = 720;
 const SLIDING_RENEW_HOURS = 24;
 const MAX_ATTEMPTS = 5;
 const LOCK_MINUTES = 2;
