@@ -12,6 +12,10 @@ const MAX_ATTEMPTS = 5;
 const LOCK_MINUTES = 2;
 const PREDICTABLE_PINS = new Set(['123456', '654321', '121212', '112233', '000000', '111111']);
 
+// Each lock lasts twice as long as the previous one, up to an hour. A correct sign-in
+// or a new code starts over.
+export const lockMinutes = previousLocks => Math.min(60, LOCK_MINUTES * 2 ** previousLocks);
+
 export const digest = value => createHash('sha256').update(String(value)).digest('hex');
 const iso = milliseconds => new Date(milliseconds).toISOString();
 
@@ -58,7 +62,7 @@ export function createAuth(db) {
 
   const registerPinFailure = row => {
     const attempts = row.failed_attempts + 1;
-    if (attempts >= MAX_ATTEMPTS) db.prepare('UPDATE auth_credentials SET failed_attempts=0, locked_until=? WHERE unit_id=?').run(iso(Date.now() + LOCK_MINUTES * 60000), row.unit_id);
+    if (attempts >= MAX_ATTEMPTS) db.prepare('UPDATE auth_credentials SET failed_attempts=0, locked_until=?, lock_count=lock_count+1 WHERE unit_id=?').run(iso(Date.now() + lockMinutes(row.lock_count) * 60000), row.unit_id);
     else db.prepare('UPDATE auth_credentials SET failed_attempts=? WHERE unit_id=?').run(attempts, row.unit_id);
   };
 
@@ -99,7 +103,7 @@ export function createAuth(db) {
       const hash = hashSecret(clean, salt);
       const at = now();
       const existing = credential(unitId);
-      if (existing) db.prepare('UPDATE auth_credentials SET salt=?, pin_hash=?, failed_attempts=0, locked_until=NULL, updated_at=? WHERE unit_id=?').run(salt, hash, at, unitId);
+      if (existing) db.prepare('UPDATE auth_credentials SET salt=?, pin_hash=?, failed_attempts=0, locked_until=NULL, lock_count=0, updated_at=? WHERE unit_id=?').run(salt, hash, at, unitId);
       else db.prepare('INSERT INTO auth_credentials (unit_id, salt, pin_hash, failed_attempts, locked_until, created_at, updated_at, last_login_at) VALUES (?,?,?,0,NULL,?,?,NULL)').run(unitId, salt, hash, at, at);
       return true;
     },
@@ -107,13 +111,13 @@ export function createAuth(db) {
     verifyPin(unitId, pin) {
       const row = credential(unitId);
       if (!row) throw new Error('Esta unidad todavía no tiene PIN. Pedí a la administración un código de alta.');
-      if (row.locked_until && row.locked_until > now()) throw new Error('Demasiados intentos fallidos. Esperá dos minutos y volvé a intentar.');
+      if (row.locked_until && row.locked_until > now()) throw new Error(`Demasiados intentos fallidos. Volvé a intentar en ${Math.ceil((new Date(row.locked_until).getTime() - Date.now()) / 60000)} minutos o pedí un código a la administración.`);
       const clean = String(pin ?? '').replace(/\D/g, '');
       if (clean.length !== 6 || !sameSecret(hashSecret(clean, row.salt), row.pin_hash)) {
         registerPinFailure(row);
         throw new Error('PIN incorrecto');
       }
-      db.prepare('UPDATE auth_credentials SET failed_attempts=0, locked_until=NULL, last_login_at=? WHERE unit_id=?').run(now(), unitId);
+      db.prepare('UPDATE auth_credentials SET failed_attempts=0, locked_until=NULL, lock_count=0, last_login_at=? WHERE unit_id=?').run(now(), unitId);
       return true;
     },
 

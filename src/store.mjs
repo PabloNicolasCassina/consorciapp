@@ -196,6 +196,9 @@ export function openStore(path) {
   if (!db.prepare('PRAGMA table_info(auth_codes)').all().some(column => column.name === 'locked_until')) {
     db.exec('ALTER TABLE auth_codes ADD COLUMN locked_until TEXT');
   }
+  if (!db.prepare('PRAGMA table_info(auth_credentials)').all().some(column => column.name === 'lock_count')) {
+    db.exec('ALTER TABLE auth_credentials ADD COLUMN lock_count INTEGER NOT NULL DEFAULT 0');
+  }
   const migrated = migrateLegacy(db);
   const empty = !db.prepare('SELECT 1 FROM entities LIMIT 1').get() && !db.prepare('SELECT 1 FROM documents LIMIT 1').get();
   if (!migrated && empty) writeDiff(db, seed(), { entities: new Map(), documents: new Map() });
@@ -206,6 +209,7 @@ export function openStore(path) {
   return {
     auth,
     staffAuth,
+    copyTo(target) { db.prepare('VACUUM INTO ?').run(target); },
     read() { return readRaw(db).state; },
     mutate(fn) {
       db.exec('BEGIN IMMEDIATE');

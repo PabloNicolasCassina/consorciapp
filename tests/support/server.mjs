@@ -19,13 +19,13 @@ async function freePort() {
   return port;
 }
 
-export async function withServer(run) {
+export async function withServer(run, env = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'consorcio-portal-'));
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['src/server.mjs'], {
     cwd: root,
-    env: { ...process.env, PORT: String(port), DATABASE_PATH: join(folder, 'portal.db'), APP_ADMIN_TOKEN: ADMIN, AI_PROVIDER: 'demo', INTEGRATIONS_MODE: 'demo', TRELLO_MODE: 'demo', AUTO_DISPATCH: 'false', GEMINI_API_KEY: '', OPENROUTER_API_KEY: '', TRELLO_KEY: '', TRELLO_TOKEN: '' },
+    env: { ...process.env, PORT: String(port), DATABASE_PATH: join(folder, 'portal.db'), APP_ADMIN_TOKEN: ADMIN, AI_PROVIDER: 'demo', INTEGRATIONS_MODE: 'demo', TRELLO_MODE: 'demo', AUTO_DISPATCH: 'false', GEMINI_API_KEY: '', OPENROUTER_API_KEY: '', TRELLO_KEY: '', TRELLO_TOKEN: '', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = ''; child.stderr.on('data', data => stderr += data);

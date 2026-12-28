@@ -1,0 +1,9 @@
+# Caddy obtains and renews the certificate for this domain on its own.
+{$SITE_DOMAIN} {
+	encode
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 3MB
+	}
+	reverse_proxy app:3210
+}

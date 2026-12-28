@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { digest, generateAccessCode, hashSecret, normalizeCode, sameSecret } from './auth.mjs';
+import { digest, generateAccessCode, hashSecret, lockMinutes, normalizeCode, sameSecret } from './auth.mjs';
 import { id, now } from './store.mjs';
 
 // Office accounts. Like the resident tables, nothing here travels inside the state
@@ -7,9 +7,8 @@ import { id, now } from './store.mjs';
 export const STAFF_SESSION_HOURS = 12;
 const INVITE_HOURS = 24;
 const MAX_ATTEMPTS = 5;
-const LOCK_MINUTES = 2;
 // One answer for every failure, so nobody can find out which users exist or are locked.
-const WRONG_LOGIN = 'Usuario o contraseña incorrectos. Después de cinco intentos fallidos hay que esperar dos minutos.';
+const WRONG_LOGIN = 'Usuario o contraseña incorrectos. Después de cinco intentos fallidos la espera va de dos minutos a una hora.';
 const COMMON_PASSWORDS = new Set(['1234567890', '0123456789', 'contraseña', 'contrasena', 'password123', 'qwertyuiop', 'consorcio123']);
 
 const later = hours => new Date(Date.now() + hours * 3600000).toISOString();
@@ -38,6 +37,7 @@ export function createStaffAuth(db) {
     password_hash TEXT NOT NULL,
     failed_attempts INTEGER NOT NULL DEFAULT 0,
     locked_until TEXT,
+    lock_count INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL,
     last_login_at TEXT
   );
@@ -52,6 +52,10 @@ export function createStaffAuth(db) {
     staff_id TEXT NOT NULL,
     expires_at TEXT NOT NULL
   );`);
+  // Accounts created before the growing lock existed gain the column in place.
+  if (!db.prepare('PRAGMA table_info(staff_credentials)').all().some(column => column.name === 'lock_count')) {
+    db.exec('ALTER TABLE staff_credentials ADD COLUMN lock_count INTEGER NOT NULL DEFAULT 0');
+  }
   db.prepare('DELETE FROM staff_invites WHERE expires_at <= ?').run(now());
   db.prepare('DELETE FROM staff_sessions WHERE expires_at <= ?').run(now());
 
@@ -114,11 +118,11 @@ export function createStaffAuth(db) {
       if (!matches) {
         const attempts = row.failed_attempts + 1;
         const locked = attempts >= MAX_ATTEMPTS;
-        db.prepare('UPDATE staff_credentials SET failed_attempts=?, locked_until=? WHERE staff_id=?').run(locked ? 0 : attempts, locked ? later(LOCK_MINUTES / 60) : null, row.staff_id);
+        db.prepare('UPDATE staff_credentials SET failed_attempts=?, locked_until=?, lock_count=lock_count+? WHERE staff_id=?').run(locked ? 0 : attempts, locked ? later(lockMinutes(row.lock_count) / 60) : null, locked ? 1 : 0, row.staff_id);
         throw new Error(WRONG_LOGIN);
       }
       if (!staffList.some(x => x.id === row.staff_id && x.active)) throw new Error(WRONG_LOGIN);
-      db.prepare('UPDATE staff_credentials SET failed_attempts=0, locked_until=NULL, last_login_at=? WHERE staff_id=?').run(now(), row.staff_id);
+      db.prepare('UPDATE staff_credentials SET failed_attempts=0, locked_until=NULL, lock_count=0, last_login_at=? WHERE staff_id=?').run(now(), row.staff_id);
       return openSession(row.staff_id);
     },
 

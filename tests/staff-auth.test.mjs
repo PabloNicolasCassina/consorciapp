@@ -8,7 +8,7 @@ import { STAFF_SESSION_HOURS } from '../src/staff-auth.mjs';
 import { withServer } from './support/server.mjs';
 
 const PASSWORD = 'tres gatos verdes';
-const WRONG = /^Error: Usuario o contraseña incorrectos\. Después de cinco intentos fallidos hay que esperar dos minutos\.$/;
+const WRONG = /^Error: Usuario o contraseña incorrectos\. Después de cinco intentos fallidos la espera va de dos minutos a una hora\.$/;
 const people = seed().staff;
 const [ADMIN, ACCOUNTANT, OPERATOR] = people;
 

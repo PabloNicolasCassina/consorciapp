@@ -176,7 +176,7 @@ export function presentationEnv({ path, port, ai = true }) {
   const blank = ['TRELLO_KEY', 'TRELLO_TOKEN', 'TRELLO_LIST_ID', 'TRELLO_BOARD_ID', 'TRELLO_LIST_IDS', 'TRELLO_PRIORITY_LABEL_IDS', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'GOOGLE_CALENDAR_ID', 'GMAIL_STATEMENT_BUILDING_ID', 'WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID', 'WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN'];
   return {
     ...Object.fromEntries(blank.map(name => [name, ''])),
-    INTEGRATIONS_MODE: 'demo', AUTO_DISPATCH: 'false', TRELLO_MODE: 'demo', TRELLO_AUTO_DISPATCH: 'false',
+    INTEGRATIONS_MODE: 'demo', AUTO_DISPATCH: 'false', AUTO_BACKUP: 'false', TRELLO_MODE: 'demo', TRELLO_AUTO_DISPATCH: 'false',
     DATABASE_PATH: path, PORT: String(port), ...(ai ? {} : { AI_PROVIDER: 'demo' }),
   };
 }

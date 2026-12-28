@@ -13,12 +13,18 @@ import { SPECIALTIES } from './providers.mjs';
 import { portalState, portalClaim, portalNotice } from './portal.mjs';
 import { checkPin, SESSION_HOURS } from './auth.mjs';
 import { STAFF_SESSION_HOURS } from './staff-auth.mjs';
+import { createAttempts, originOf } from './attempts.mjs';
+import { createSchedule } from './backup.mjs';
 import { money, cents, dateAR, integer } from './money.mjs';
 import { id } from './store.mjs';
 
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
 if(existsSync(resolve(root,'.env'))) process.loadEnvFile(resolve(root,'.env'));
-const store=openStore(process.env.DATABASE_PATH || resolve(root,'data/consorcio.sqlite'));
+const databasePath=process.env.DATABASE_PATH || resolve(root,'data/consorcio.sqlite');const store=openStore(databasePath);
+const backups=process.env.AUTO_BACKUP==='false'?null:createSchedule(store,databasePath);
+const attempts=createAttempts();
+// Every sign-in goes through here: a blocked origin is refused before any password work.
+function signIn(req,work,resent){const origin=originOf(req);attempts.check(origin);try{return work();}catch(e){attempts.fail(origin,resent);throw e;}}
 // A process killed during a request cannot safely infer whether the provider accepted it.
 store.mutate(s=>{for(const o of s.outbox)if(o.status==='sending'){o.status='uncertain';o.error='El proceso se reinició durante el envío. Verificá el servicio antes de reintentar.';}for(const i of s.inbox)if(i.channel==='whatsapp' && i.status==='processing'){i.status='failed';i.error='El servidor se reinició durante el procesamiento. Revisá el registro antes de reintentar.';}});
 const port=Number(process.env.PORT || 3210);
@@ -27,7 +33,8 @@ function send(res,status,body,type='application/json') {
   res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"});res.end(type==='application/json'?JSON.stringify(body):body);
 }
 async function rawBody(req){let body=Buffer.alloc(0);for await(const part of req){body=Buffer.concat([body,part]);if(body.length>2_100_000)throw new Error('Solicitud demasiado grande');}return body;}
-// The server only listens on loopback, so this header can only come from a local proxy or tunnel.
+// Only our own proxy can reach the server: it listens on loopback, or on the private
+// network of compose.yaml. That is why these headers can be trusted.
 const secureFlag=req=>req.socket.encrypted || req.headers['x-forwarded-proto']==='https'?'; Secure':'';
 const residentCookieHeader=(req,token,maxAge=SESSION_HOURS*3600)=>`consorcio_vecino=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureFlag(req)}`;
 const staffCookieHeader=(req,token,maxAge=STAFF_SESSION_HOURS*3600)=>`consorcio_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureFlag(req)}`;
@@ -38,15 +45,16 @@ const server=http.createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,'http://localhost');const path=url.pathname;
     const requestHost=(req.headers.host || '').split(':')[0];
-    const localHost=['localhost','127.0.0.1','[::1]'].includes(requestHost);
+    // A proxy always adds this header, so a forged Host cannot pass for this computer.
+    const localHost=!req.headers['x-forwarded-for'] && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && ['localhost','127.0.0.1','[::1]'].includes(requestHost);
     const publicWebhook=path==='/webhooks/whatsapp';
     // The resident portal authenticates with its own cookie, never with APP_ADMIN_TOKEN.
     const resident=path==='/portal'||path==='/portal.js'||path==='/portal.css'||path==='/api/portal'||(path.startsWith('/api/portal/') && path!=='/api/portal/revoke');
     const invoiceLink=path.startsWith('/boletas/');
     // With the first office account the shared key stops working and every action
-    // belongs to whoever signed in. Without accounts the panel is a local prototype.
-    const accounts=store.staffAuth.enabled();
-    if(!localHost && !publicWebhook && !resident && !invoiceLink && !accounts && !process.env.APP_ADMIN_TOKEN)return send(res,403,{error:'El panel remoto requiere cuentas de la oficina o APP_ADMIN_TOKEN'});
+    // belongs to whoever signed in. Without accounts the panel is a local prototype:
+    // from outside it only accepts a one-time code, unless there is a shared key.
+    const accounts=store.staffAuth.enabled() || (!localHost && !process.env.APP_ADMIN_TOKEN);
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}` && req.headers.origin!==`https://${req.headers.host}`)return send(res,403,{error:'Origen no autorizado'});
     if(publicWebhook){
       if(req.method==='GET'){
@@ -70,16 +78,16 @@ const server=http.createServer(async(req,res)=>{
     if(path==='/api/login' && req.method==='POST'){
       const input=JSON.parse((await rawBody(req)).toString()) || {};
       if(accounts){
-        let session;try{session=store.staffAuth.login(store.read().staff,input);}catch(e){return send(res,401,{error:e.message,login:'accounts'});}
+        let session;try{session=signIn(req,()=>store.staffAuth.login(store.read().staff,input));}catch(e){if(e.status)throw e;return send(res,401,{error:e.message,login:'accounts'});}
         store.mutate(s=>audit(s,'Ingreso a la oficina','Usuario y contraseña',session.staffId));
         res.setHeader('Set-Cookie',staffCookieHeader(req,session.token));return send(res,200,{ok:true});
       }
-      if(!adminToken || !safeEqual(input.token,adminToken))return send(res,401,{error:'Clave inválida'});
+      try{signIn(req,()=>{if(!adminToken || !safeEqual(input.token,adminToken))throw new Error('Clave inválida');});}catch(e){if(e.status)throw e;return send(res,401,{error:e.message});}
       res.setHeader('Set-Cookie',staffCookieHeader(req,adminToken,28800));return send(res,200,{ok:true});
     }
     // The one-time code is the credential here, so this route works without a session.
     if(path==='/api/access/redeem' && req.method==='POST'){
-      const input=JSON.parse((await rawBody(req)).toString()) || {};const session=store.staffAuth.redeem(store.read().staff,input);
+      const input=JSON.parse((await rawBody(req)).toString()) || {};const session=signIn(req,()=>store.staffAuth.redeem(store.read().staff,input));
       store.mutate(s=>audit(s,'Cuenta de la oficina configurada','Código de un solo uso',session.staffId));
       res.setHeader('Set-Cookie',staffCookieHeader(req,session.token));return send(res,200,{ok:true});
     }
@@ -90,7 +98,12 @@ const server=http.createServer(async(req,res)=>{
     const office=accounts && path.startsWith('/api/') && !resident?store.staffAuth.sessionFrom(officeToken,store.read().staff):null;
     if(path.startsWith('/api/') && !resident){
       if(accounts){if(!office)return send(res,401,{error:'Ingresá con tu usuario y contraseña',login:'accounts'});}
-      else if(adminToken && !safeEqual(req.headers.authorization?.replace(/^Bearer /,''),adminToken) && !safeEqual(officeToken,adminToken))return send(res,401,{error:'Ingresá la clave de administración',login:'token'});
+      else if(adminToken){
+        const denied={error:'Ingresá la clave de administración',login:'token'};const offered=[req.headers.authorization?.replace(/^Bearer /,''),officeToken].filter(Boolean);
+        if(!offered.length)return send(res,401,denied);
+        try{signIn(req,()=>{if(!offered.some(x=>safeEqual(x,adminToken)))throw new Error('Clave inválida');},offered.join('\n'));}
+        catch(e){if(e.status)throw e;if(officeToken)res.setHeader('Set-Cookie',staffCookieHeader(req,'',0));return send(res,401,denied);}
+      }
     }
     const residentToken=readCookie(req,'consorcio_vecino');
     const residentSession=residentToken?store.auth.sessionFrom(residentToken):null;
@@ -102,7 +115,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET' && path==='/api/state'){
       const s=store.read();const staffAccess=!office || s.staff.find(x=>x.id===office.staffId).role==='admin'?store.staffAuth.summary():{};
-      return send(res,200,{...s,session:{mode:accounts?'accounts':'shared',staffId:office?.staffId??null},staffAccess,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),payments:s.payments.map(p=>({...p,inClosedPeriod:domain.inClosedPeriod(s,p)})),claims:s.claims.map(c=>({...c,suggested:domain.suggestProvider(s,c)})),specialties:SPECIALTIES,expenseCategories:EXPENSE_CATEGORIES,portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
+      return send(res,200,{...s,session:{mode:accounts?'accounts':'shared',staffId:office?.staffId??null},backups:backups?.status()??null,staffAccess,units:s.units.map(u=>({...u,balance:domain.balance(s,u.id)})),payments:s.payments.map(p=>({...p,inClosedPeriod:domain.inClosedPeriod(s,p)})),claims:s.claims.map(c=>({...c,suggested:domain.suggestProvider(s,c)})),specialties:SPECIALTIES,expenseCategories:EXPENSE_CATEGORIES,portalAccess:store.auth.accessSummary(),integrations:integrationStatus(),localOnly:true});
     }
     if(req.method==='GET' && path==='/api/slots')return send(res,200,await availableSlots(store));
     if(req.method==='GET' && path==='/api/backup'){res.setHeader('Content-Disposition','attachment; filename="consorcio-backup.json"');return send(res,200,backupEnvelope(store.read()));}
@@ -125,18 +138,18 @@ const server=http.createServer(async(req,res)=>{
           const unitId=String(input.unitId||'').trim();
           const usesCode=String(input.code??'').trim()!=='';
           let method='PIN';
-          try{
+          // Choosing a bad PIN is a typo, not a guess: it neither counts nor burns the code.
+          if(usesCode)try{checkPin(input.pin);}catch(e){return send(res,401,{error:e.message});}
+          try{signIn(req,()=>{
             if(!store.read().units.some(u=>u.id===unitId))throw new Error('Unidad o PIN inválido');
             if(usesCode){
-              // Validate the new PIN before redeeming, so a typo cannot burn the code.
-              checkPin(input.pin);
               store.auth.redeemCode(unitId,input.code);
               store.auth.setPin(unitId,input.pin);
               method='código de alta';
             }else{
               store.auth.verifyPin(unitId,input.pin);
             }
-          }catch(e){return send(res,401,{error:e.message});}
+          });}catch(e){if(e.status)throw e;return send(res,401,{error:e.message});}
           const session=store.auth.openSession(unitId);
           res.setHeader('Set-Cookie',residentCookieHeader(req,session.token));
           store.mutate(s=>audit(s,'Acceso al portal del vecino',`${unitId} · ${method}`,`vecino:${unitId}`));
@@ -255,11 +268,13 @@ const server=http.createServer(async(req,res)=>{
   }catch(e){
     const text=String(e.message || '');
     const external=/sk-or-|API key|RESOURCE_EXHAUSTED|generativelanguage|https?:\/\/|api[_-]?key=|AIza|request body|response body/i.test(text);
+    if(e.retryAfter)res.setHeader('Retry-After',String(e.retryAfter));
     send(res,e.status || 400,{error:external?'El proveedor no completó la solicitud. Revisá la configuración y la cuota del servicio.':text || 'No se pudo completar la operación'});
   }
 });
 const inboxTimer=setInterval(()=>{void processWhatsapp(store);},1000);inboxTimer.unref();
-server.listen(port,'127.0.0.1',()=>console.log(`Consorcio disponible en http://localhost:${port} · ${integrationStatus().aiConfigured?integrationStatus().aiLabel+' configurado':'modo de prueba sin IA'}`));
+server.listen(port,process.env.LISTEN_HOST || '127.0.0.1',()=>console.log(`Consorcio disponible en http://localhost:${port} · ${integrationStatus().aiConfigured?integrationStatus().aiLabel+' configurado':'modo de prueba sin IA'}`));
 const outboxTimer=setInterval(()=>{void processOutbox(store).catch(()=>{});},3000);outboxTimer.unref();
-function shutdown(){clearInterval(inboxTimer);clearInterval(outboxTimer);server.close(()=>{store.close();process.exit(0);});}
+const backupTimer=setInterval(()=>backups?.run(),600000);backupTimer.unref();backups?.run();
+function shutdown(){clearInterval(backupTimer);clearInterval(inboxTimer);clearInterval(outboxTimer);server.close(()=>{store.close();process.exit(0);});}
 process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
