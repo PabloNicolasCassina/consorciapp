@@ -321,9 +321,9 @@ npm run verify      # HTTP y navegador, base temporal y sin envíos reales
 GitHub ejecuta estos controles, salvo `build`, en cada PR y en cada cambio de
 `main` (`.github/workflows/ci.yml`), sin claves ni servicios reales.
 
-La prueba de navegador usa Playwright del runtime de Codex y Chrome instalado.
-En otra computadora debe ajustarse la ruta en scripts/verify.mjs. Las capturas y
-boletas de QA se guardan en test-results, fuera de Git.
+La prueba de navegador usa Playwright (dependencia de desarrollo) y, en Mac, el
+Chrome instalado. Si no hay Chrome: `pnpm exec playwright install chromium`. Las
+capturas y boletas de QA se guardan en test-results, fuera de Git.
 
 El panel usa Node y SQLite. `npm run agent:dev` inicia una superficie eve interna
 adicional con herramientas de consulta y bearer token. Requiere GEMINI_API_KEY,
