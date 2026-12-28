@@ -36,6 +36,37 @@ se vuelca en el archivo principal: si el proceso se interrumpió, abrir y cerrar
 vez antes de copiar `data/`. `data/archive/` y `data/backups/` son locales y no se
 versionan.
 
+## Modo presentación
+
+```sh
+npm run demo
+```
+
+Abrir **http://localhost:3211** (en Mac también `Presentacion.command`). Usa una base
+propia, `data/presentacion.sqlite`, y otro puerto: la base habitual no se abre y las dos
+pueden estar en marcha a la vez. Trello, WhatsApp, Gmail y Calendar quedan apagados
+aunque `.env` los active.
+
+**Cada arranque borra lo hecho en la presentación anterior** y genera datos nuevos con
+fechas relativas a hoy. Opciones: `npm run demo -- --continuar` conserva los datos de la
+última vez y `npm run demo -- --sin-ia` usa las reglas locales. Sin esa opción el
+asistente usa la IA de `.env`, necesita internet y consume saldo.
+
+Incluye 20 unidades, 6 proveedores, morosos, períodos cerrados y 9 reclamos. Recorrido
+sugerido en Porres:
+
+1. Autorizaciones: aprobar el contacto por la filtración.
+2. Reclamos: abrir el del ascensor y solicitar contacto; sugiere al proveedor.
+3. Conciliación → Importar extracto → Usar extracto de ejemplo, e imputar coincidencias.
+   Quedan tres por revisar: un pago de 3010 sin identificador, uno redondeado de 3004 y
+   un interés bancario para descartar. El filtro de movimientos permite ver solo esos.
+4. Expensas: cerrar el período emitido, preparar la liquidación del mes anterior, cuyos
+   gastos ya están cargados, y abrir un PDF.
+5. Portal del vecino: http://localhost:3211/portal, con la unidad y el PIN ficticios que
+   muestra la terminal al arrancar.
+
+Torre Norte muestra el caso siguiente: boletas ya emitidas que todavía no vencieron.
+
 ## Conectar OpenRouter
 
 Editar `.env` local (copiar `.env.example` si aún no existe):
@@ -89,6 +120,22 @@ reglas para probar reclamos, saldos y horarios, sin comprensión general del len
 6. El contacto al proveedor queda en Configuración → Bandeja de salida.
    Simular envío no contacta ningún servicio. Las solicitudes vencen a las 24 h
    y una segunda respuesta no genera otro contacto.
+
+### Proveedores
+
+En Configuración → **Agregar proveedor** se cargan nombre, especialidad, WhatsApp y
+consentimiento. Solo Administración puede agregarlos o editarlos. Quien cubre dos
+especialidades se carga una vez por cada una. Desmarcar **Activo** lo da de baja: no
+recibe solicitudes nuevas ni contactos en cola y conserva su historial. Una solicitud
+pendiente de un proveedor dado de baja solo puede rechazarse.
+
+Al solicitar contacto, el panel sugiere un proveedor según el texto del reclamo (gas,
+ascensores, electricidad, plomería o cerrajería), con preferencia por quien registró
+consentimiento. Es una sugerencia por palabras clave y se puede cambiar. Si no reconoce
+la especialidad o falta un proveedor activo, lo avisa y no elige ninguno.
+
+La solicitud **automática** sigue siendo solo para incidentes de agua no críticos. Un
+contacto en cola se envía al número vigente del proveedor, no al que tenía al autorizar.
 
 Los clientes solo consultan su propia unidad. Los incidentes críticos requieren
 atención humana; no se resuelven asignándoles una cita automática.
@@ -148,7 +195,8 @@ sesión, la revocación y el alcance por unidad no cambian.
 3. Revisar los otros movimientos y asignarlos a 3003 y 3004 respectivamente.
 4. Consultar las cuentas en Unidades, incluido el saldo de un pago parcial.
 5. En Expensas, cerrar agosto 2026 (corte de ejemplo: 20/09/2026).
-6. Cargar gastos de septiembre, p. ej. mantenimiento por $380.000.
+6. Cargar gastos de septiembre, p. ej. mantenimiento por $380.000, con rubro y,
+   si corresponde, proveedor y comprobante.
 7. Preparar liquidación con dos vencimientos futuros; revisar y aprobar.
 8. Descargar los PDFs y abrir los enlaces del portal local.
 9. Preparar correos genera una entrada por boleta en la bandeja de salida.
@@ -156,6 +204,24 @@ sesión, la revocación y el alcance por unidad no cambian.
 
 Una boleta emitida conserva los valores de emisión. Los pagos posteriores se
 reflejan en la cuenta corriente, sin modificar silenciosamente ese documento.
+
+### Gastos y detalle en la boleta
+
+Cada gasto lleva un rubro y, opcionalmente, proveedor y comprobante. En Expensas →
+Gastos se puede **editar o eliminar** hasta emitir la liquidación de su período;
+después queda bloqueado porque forma parte de boletas emitidas. Las correcciones y
+eliminaciones quedan auditadas con los valores anteriores. Los gastos cargados antes
+de esta versión figuran en "Otros gastos".
+
+El PDF agrega una página con los gastos agrupados por rubro, el total del consorcio y
+la participación de la unidad. El portal muestra lo mismo en **En qué se gastó**.
+Concepto, proveedor y comprobante son visibles para todas las unidades del consorcio:
+no cargar ahí datos personales. Las boletas emitidas antes de esta versión muestran el
+detalle si había gastos cargados, pero no el porcentaje, que entonces no se guardaba.
+
+La leyenda "Versión de prueba" se controla en Configuración → **Leyenda de las
+boletas**. Está activa por defecto y se fija al emitir: cambiarla no altera las
+boletas anteriores.
 
 ## Extracto bancario
 

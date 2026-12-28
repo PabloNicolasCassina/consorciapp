@@ -1,5 +1,7 @@
 import { id, now, audit } from './store.mjs';
 import { cents, money, prorate, identifyAmount, parseCSV, validDate, dateAR, integer } from './money.mjs';
+import { EXPENSE_CATEGORIES, isCategory } from './expenses.mjs';
+import { SPECIALTIES, isActive, pickProvider, suggestSpecialty } from './providers.mjs';
 
 export function requireStaff(s, staffId, roles = ['admin', 'operator', 'accountant']) {
   const staff = s.staff.find(x => x.id === staffId && x.active);
@@ -53,7 +55,7 @@ export function createClaim(s, input, actor = 'cliente') {
   queue(s, 'trello', { claimId: claim.id }, `trello:${claim.id}:rev:${claim.revision}`);
   audit(s, input.claimId ? 'Reclamo actualizado' : 'Reclamo registrado', `${claim.id} · ${unit.id} · ${input.channel}`, actor);
   if (s.settings.autoPlumbingApproval !== false && /inundaci[oó]n|inundad|filtraci[oó]n|p[eé]rdida.*agua|agua.*entrando/i.test(text) && claim.priority !== 'critica') {
-    const provider = s.providers.find(p => /plomer/i.test(p.specialty));
+    const provider = pickProvider(s, 'Plomería');
     if (provider) prepareApproval(s, claim.id, provider.id, 'regla:incidente-de-agua');
   }
   return { claim, duplicate: false };
@@ -71,6 +73,35 @@ export function updateClaim(s, claimId, input, actor) {
   touch(c); queue(s, 'trello', { claimId }, `trello:${claimId}:rev:${c.revision}`); audit(s, 'Reclamo editado', claimId, actor); return c;
 }
 
+export function requireActive(provider) {
+  if (!provider || !isActive(provider)) throw Object.assign(new Error('El proveedor está dado de baja; elegí otro en una nueva solicitud'), { status: 409 });
+}
+function providerFields(s, input, current) {
+  const name = String(input.name || '').trim().slice(0, 100); if (!name) throw new Error('Ingresá el nombre del proveedor');
+  if (!SPECIALTIES.includes(input.specialty)) throw new Error('Seleccioná una especialidad válida');
+  const phone = String(input.phone || '').replace(/\D/g, ''); if (!/^\d{10,15}$/.test(phone)) throw new Error('Número inválido: usá código de país y número');
+  // One person can cover two trades, so only the same number for the same trade is a duplicate.
+  if (s.providers.some(p => p !== current && p.phone === phone && p.specialty === input.specialty)) throw new Error('Ese número ya está registrado para esa especialidad');
+  return { name, specialty: input.specialty, phone, consent: !!input.consent, active: input.active !== false };
+}
+export function addProvider(s, input, actor) {
+  requireStaff(s, actor, ['admin']);
+  const p = { id: id('provider'), ...providerFields(s, { ...input, active: true }) };
+  s.providers.push(p); audit(s, 'Proveedor agregado', `${p.name} · ${p.specialty}`, actor); return p;
+}
+export function updateProvider(s, providerId, input, actor) {
+  requireStaff(s, actor, ['admin']);
+  const p = s.providers.find(x => x.id === providerId); if (!p) throw Object.assign(new Error('Proveedor inexistente'), { status: 404 });
+  const wasActive = isActive(p);
+  Object.assign(p, providerFields(s, { ...p, ...input }, p));
+  audit(s, wasActive === p.active ? 'Proveedor actualizado' : p.active ? 'Proveedor reactivado' : 'Proveedor dado de baja', `${p.name} · ${p.specialty}`, actor); return p;
+}
+// A starting point for the office, never a request by itself.
+export function suggestProvider(s, claim) {
+  const specialty = suggestSpecialty([claim.title, ...claim.messages.map(m => m.text)].join('\n'));
+  return { specialty, providerId: (specialty && pickProvider(s, specialty)?.id) || null };
+}
+
 export function requestApproval(s, claimId, providerId, actor) {
   requireStaff(s, actor, ['admin', 'operator']);
   return prepareApproval(s, claimId, providerId, actor);
@@ -78,6 +109,7 @@ export function requestApproval(s, claimId, providerId, actor) {
 function prepareApproval(s, claimId, providerId, actor) {
   const claim = s.claims.find(x => x.id === claimId); const provider = s.providers.find(x => x.id === providerId);
   if (!claim || !provider) throw new Error('Reclamo o proveedor inexistente');
+  requireActive(provider);
   for (const a of s.approvals) if (a.status === 'pending' && a.expiresAt < now()) a.status = 'expired';
   const existing = s.approvals.find(x => x.claimId === claimId && x.providerId === providerId && ['pending', 'approved'].includes(x.status));
   if (existing) {
@@ -100,6 +132,7 @@ export function decideApproval(s, approvalId, decision, actor) {
   const a = s.approvals.find(x => x.id === approvalId); if (!a) throw new Error('Autorización inexistente');
   if (a.status !== 'pending') throw Object.assign(new Error('La solicitud ya fue respondida'), { status: 409 });
   if (a.expiresAt < now()) throw Object.assign(new Error('La autorización venció; creá una nueva solicitud'), { status: 409 });
+  if (decision === 'approve') requireActive(s.providers.find(x => x.id === a.providerId));
   a.status = decision === 'approve' ? 'approved' : 'rejected'; a.actor = staff.id; a.decidedAt = now();
   const c = s.claims.find(x => x.id === a.claimId); c.status = 'en_atencion'; touch(c);
   queue(s, 'trello', { claimId: c.id }, `trello:${c.id}:decision:${a.id}`);
@@ -258,11 +291,34 @@ export function reconcileExact(s, buildingId, actor) {
   }
   return { posted, skipped };
 }
+const isLiquidated = (s, buildingId, period) => s.periods.some(x => x.id === `${buildingId}:${period}`);
+function expenseFields(s, input) {
+  if (!s.buildings.some(b => b.id === input.buildingId) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(input.period)) throw new Error('Consorcio o período inválido');
+  if (isLiquidated(s, input.buildingId, input.period)) throw new Error('El período ya está liquidado');
+  const category = input.category || 'otros'; if (!isCategory(category)) throw new Error('Seleccioná un rubro válido');
+  const amount = cents(input.amount); const description = String(input.description || '').trim().slice(0, 200);
+  if (amount <= 0 || !description) throw new Error('Ingresá concepto e importe positivo');
+  return { buildingId: input.buildingId, period: input.period, category, description, supplier: String(input.supplier || '').trim().slice(0, 100), receipt: String(input.receipt || '').trim().slice(0, 60), amount };
+}
+function openExpense(s, expenseId) {
+  const e = s.expenses.find(x => x.id === expenseId); if (!e) throw Object.assign(new Error('Gasto inexistente'), { status: 404 });
+  if (isLiquidated(s, e.buildingId, e.period)) throw Object.assign(new Error('El período ya está liquidado: el gasto forma parte de boletas emitidas'), { status: 409 });
+  return e;
+}
+const expenseSummary = e => `${e.buildingId} · ${e.period} · ${EXPENSE_CATEGORIES[e.category] || EXPENSE_CATEGORIES.otros} · ${e.description}${e.supplier ? ` · ${e.supplier}` : ''}${e.receipt ? ` · ${e.receipt}` : ''} · ${money(e.amount)}`;
 export function addExpense(s, input, actor) {
-  financial(s, actor); if (!s.buildings.some(b => b.id === input.buildingId) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(input.period)) throw new Error('Consorcio o período inválido');
-  if (s.periods.some(x => x.id === `${input.buildingId}:${input.period}`)) throw new Error('El período ya está liquidado');
-  const amount = cents(input.amount); if (amount <= 0 || !String(input.description || '').trim()) throw new Error('Ingresá concepto e importe positivo');
-  const e = { id: id('exp'), buildingId: input.buildingId, period: input.period, description: String(input.description).slice(0, 200), amount, createdAt: now() }; s.expenses.push(e); audit(s, 'Gasto registrado', `${e.description} · ${money(amount)}`, actor); return e;
+  financial(s, actor);
+  const e = { id: id('exp'), ...expenseFields(s, input), createdAt: now() }; s.expenses.push(e); audit(s, 'Gasto registrado', expenseSummary(e), actor); return e;
+}
+export function updateExpense(s, expenseId, input, actor) {
+  financial(s, actor); const e = openExpense(s, expenseId); const before = expenseSummary(e);
+  const pick = name => input[name] === undefined ? e[name] : input[name];
+  const fields = expenseFields(s, { ...Object.fromEntries(['buildingId', 'period', 'category', 'description', 'supplier', 'receipt'].map(name => [name, pick(name)])), amount: input.amount === undefined ? (e.amount / 100).toFixed(2) : input.amount });
+  Object.assign(e, fields, { updatedAt: now() }); audit(s, 'Gasto corregido', `${before} → ${expenseSummary(e)}`, actor); return e;
+}
+export function deleteExpense(s, expenseId, actor) {
+  financial(s, actor); const e = openExpense(s, expenseId);
+  s.expenses = s.expenses.filter(x => x !== e); audit(s, 'Gasto eliminado', expenseSummary(e), actor); return { id: e.id };
 }
 
 export function previewLiquidation(s, input) {
@@ -283,7 +339,7 @@ export function previewLiquidation(s, input) {
     if (gross === 0) first.amount = first.adjustment = 0;
     const surchargeBase = Math.round(gross * building.surchargeBps / 10000);
     const second = gross === 0 ? { amount: 0, adjustment: 0 } : identifyAmount(first.amount + surchargeBase, u.code);
-    return { unitId: u.id, currentCents: share.amount, previousBalanceCents: previous, identificationAdjustment: first.adjustment, totalCents: first.amount, secondCents: second.amount, surchargeCents: second.amount - first.amount };
+    return { unitId: u.id, shareBps: u.shareBps, currentCents: share.amount, previousBalanceCents: previous, identificationAdjustment: first.adjustment, totalCents: first.amount, secondCents: second.amount, surchargeCents: second.amount - first.amount };
   });
   return { buildingId: building.id, period: input.period, due1: input.due1, due2: input.due2, cutoff: input.due2, totalExpenses: total, identificationAdjustment: rows.reduce((n,r) => n + r.identificationAdjustment, 0), rows };
 }
@@ -292,7 +348,7 @@ export function issueLiquidation(s, input, actor) {
   const preview = previewLiquidation(s, input);
   const period = { ...preview, id: `${input.buildingId}:${input.period}`, status: 'issued', issuedAt: now(), approvedBy: actor }; delete period.rows; s.periods.push(period);
   for (const row of preview.rows) {
-    const inv = { ...row, id: `FAC-${input.period.replace('-', '')}-${row.unitId}`, buildingId: input.buildingId, period: input.period, due1: input.due1, due2: input.due2, issuedAt: now(), portalToken: id('download') + id('token') };
+    const inv = { ...row, id: `FAC-${input.period.replace('-', '')}-${row.unitId}`, buildingId: input.buildingId, period: input.period, due1: input.due1, due2: input.due2, issuedAt: now(), testMark: s.settings.testInvoices !== false, portalToken: id('download') + id('token') };
     s.invoices.push(inv); s.ledger.push({ id: id('ledger'), unitId: row.unitId, period: input.period, type: 'charge', amount: row.currentCents + row.identificationAdjustment, description: `Expensas ${input.period} + ajuste identificador`, date: dateAR(), invoiceId: inv.id });
   }
   audit(s, 'Liquidación emitida', `${input.buildingId} · ${input.period} · ${money(preview.totalExpenses)} · ajuste ${money(preview.identificationAdjustment)}`, actor); return period;

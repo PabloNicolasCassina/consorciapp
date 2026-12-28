@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { audit, now } from './store.mjs';
-import { SLOT_OPTIONS, createClaim, importPayments, localSlots, queue } from './domain.mjs';
+import { SLOT_OPTIONS, createClaim, importPayments, localSlots, queue, requireActive } from './domain.mjs';
 import { identityFor, reply } from './assistant.mjs';
 import { invoicePDF } from './pdf.mjs';
 import { money } from './money.mjs';
@@ -108,7 +108,8 @@ let dispatching=false;
 export async function dispatch(store,itemId) {
   if(dispatching) throw Object.assign(new Error('Ya hay un envío en curso'),{status:409});
   const item=store.read().outbox.find(x=>x.id===itemId); if(!item || item.status!=='queued') throw new Error('El envío no está pendiente');
-  dispatching=true;
+  // Provider data can change while the contact waits in the queue.
+  dispatching=true; let recipient=item.payload.to;
   try {
     if(item.type==='employee_group') {
       store.mutate(s=>{ const o=s.outbox.find(x=>x.id===itemId); o.status='manual'; o.note='Copiá el mensaje al grupo de empleados. Esta versión no envía a grupos de WhatsApp.'; });
@@ -122,6 +123,7 @@ export async function dispatch(store,itemId) {
     if(item.type==='provider_contact') {
       const s=store.read(); const a=s.approvals.find(x=>x.id===item.payload.approvalId); const p=s.providers.find(x=>x.id===item.payload.providerId);
       if(a?.status!=='approved' || !p?.consent) throw new Error('Se requiere autorización aprobada y consentimiento del proveedor');
+      requireActive(p); recipient=p.phone;
     }
     const status=integrationStatus(); const required={trello:'trello',calendar:'calendar',invoice_email:'gmail',provider_contact:'whatsapp',whatsapp_reply:'whatsapp',payment_reminder:'whatsapp'}[item.type];
     if(!required || !status[required]) throw new Error('La integración no está configurada');
@@ -130,7 +132,7 @@ export async function dispatch(store,itemId) {
     if(item.type==='trello') result=await syncTrello(store,item);
     else if(item.type==='calendar') result=await syncCalendar(store,item);
     else if(item.type==='invoice_email') result=await sendInvoice(store,item);
-    else result=await sendWhatsapp(store,item.payload);
+    else result=await sendWhatsapp(store,{...item.payload,to:recipient});
     store.mutate(s=>{const o=s.outbox.find(x=>x.id===itemId);o.status='sent';o.sentAt=now();o.externalId=result.id || result.messages?.[0]?.id; if(item.type==='calendar'){const a=s.appointments.find(x=>x.id===item.payload.appointmentId);a.status='confirmed_google';a.externalId=result.id;a.url=result.htmlLink;} audit(s,'Servicio confirmó envío',`${item.type} · ${itemId}`);});
     return {status:'sent'};
   } catch(e) {

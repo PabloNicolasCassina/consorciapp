@@ -1,4 +1,5 @@
 import { balance, createClaim, notifyPayment } from './domain.mjs';
+import { expenseDetail } from './expenses.mjs';
 
 // Every portal entry point receives the unit resolved from the session, never
 // from the request body, so a resident cannot address another unit.
@@ -24,7 +25,7 @@ export function portalState(state, unitId) {
     unit: { id: unit.id, name: unit.name, owner: unit.owner, building: { id: building.id, name: building.name, address: building.address } },
     balance: balance(state, unitId),
     entries: entries.map(entry => ({ id: entry.id, date: entry.date, description: entry.description, amount: entry.amount })),
-    invoices: invoices.map(invoice => ({ id: invoice.id, period: invoice.period, due1: invoice.due1, due2: invoice.due2, firstCents: invoice.totalCents, secondCents: invoice.secondCents, issuedAt: invoice.issuedAt, href: `/boletas/${invoice.portalToken}`, pdfHref: `/boletas/${invoice.portalToken}.pdf` })),
+    invoices: invoices.map(invoice => ({ id: invoice.id, period: invoice.period, due1: invoice.due1, due2: invoice.due2, firstCents: invoice.totalCents, secondCents: invoice.secondCents, issuedAt: invoice.issuedAt, currentCents: invoice.currentCents, shareBps: invoice.shareBps ?? null, expenses: expenseDetail(state, invoice.buildingId, invoice.period), href: `/boletas/${invoice.portalToken}`, pdfHref: `/boletas/${invoice.portalToken}.pdf` })),
     claims,
     notices: state.paymentNotices.filter(notice => notice.unitId === unitId).map(notice => ({ id: notice.id, amount: notice.amount, date: notice.date, status: notice.status, reference: notice.reference, createdAt: notice.createdAt })),
   };

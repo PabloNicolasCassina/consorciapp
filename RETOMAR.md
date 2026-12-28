@@ -265,3 +265,32 @@ período cerrado se acredita como ajuste con fecha actual sin tocar el cierre, y
 avisos del portal pueden marcarse como revisados. Las tres acciones requieren
 administración o contaduría y quedan auditadas. Pruebas en
 `tests/payment-resolution.test.mjs`. El criterio de ajuste debe validarlo el contador.
+
+## Gastos con detalle en la boleta (28 de diciembre de 2026)
+
+Rama `feat/expense-detail`. Los gastos suman rubro, proveedor y comprobante, y se
+corrigen o eliminan hasta emitir su período. El detalle por rubro aparece en una página
+adicional del PDF y en el portal. La boleta guarda al emitirse el porcentaje de la
+unidad y si lleva la leyenda de prueba (`settings.testInvoices`). Los rubros están en
+`src/expenses.mjs`; no hay prorrateo distinto por rubro. Pruebas en
+`tests/expenses.test.mjs`.
+
+## Varios proveedores por especialidad (28 de diciembre de 2026)
+
+Misma rama. Alta, edición y baja lógica (`active`) de proveedores, y sugerencia por
+palabras clave en `src/providers.mjs`, calculada al leer el estado y nunca guardada. La
+solicitud automática sigue limitada a incidentes de agua. Se quitaron `providerPhone` y
+`providerConsent` de `/api/settings`, que ahora los rechaza; se usa `/api/providers`. Pruebas en
+`tests/providers.test.mjs`.
+
+## Modo presentación (28 de diciembre de 2026)
+
+Misma rama. `npm run demo` levanta `scripts/demo.mjs` en el puerto 3211 con
+`data/presentacion.sqlite`. `src/presentation.mjs` genera el historial con las reglas
+reales del dominio y un reloj simulado, y fija el entorno con todos los servicios
+externos apagados. Se niega a reemplazar una base que no sea de presentación. Comprobado
+con el `.env` local, que tiene Trello activo: el reclamo nuevo no salió y la base
+habitual no cambió. Pruebas en `tests/presentation.test.mjs`.
+
+Con esto termina lo necesario para mostrarlo desde esta computadora. Quedan del plan:
+login por persona y publicación con HTTPS y backup automático.

@@ -6,6 +6,7 @@ import { id, now, audit } from './store.mjs';
 import { account, balance, createClaim, updateClaim, requireStaff, requestApproval, decideApproval, localSlots, bookAppointment } from './domain.mjs';
 import { money } from './money.mjs';
 import { trelloSyncNote } from './delivery.mjs';
+import { isActive } from './providers.mjs';
 
 export function identityFor(s, sender, channel = 'whatsapp') {
   const staff = channel === 'whatsapp' ? s.staff.find(x => x.active && x.phone === sender) : null;
@@ -75,7 +76,7 @@ Usá herramientas para datos y acciones, no inventes importes, pagos, autorizaci
 IDENTIDAD: ${unit ? `El servidor YA verificó al cliente de la unidad ${unit.id}, ${unit.name}, consorcio ${building.name}. No vuelvas a pedir edificio, unidad ni identidad. No consultes la cuenta corriente para verificar identidad.` : 'El servidor ya verificó al empleado; para un reclamo de oficina necesitás la unidad afectada.'}
 REGISTRO DE RECLAMOS: Cuando el cliente relata un problema de mantenimiento o seguridad (por ejemplo, «Hay una inundación en el baño de mi departamento»), llamá registrar_reclamo EN ESE MISMO TURNO, antes de pedir detalles adicionales. El relato y la unidad verificada bastan. No exijas fecha, causa, unidad superior ni confirmación adicional para abrirlo. Registrá solo hechos aportados; después podés pedir información para completarlo. No registres un reclamo por un saludo, consulta de saldo o pregunta general sin un problema informado. Si el cliente amplía un reclamo de esta conversación, usá el claimId real; no crees otro por cada aclaración. Si responde con su unidad después de describir un problema, retomá ese reclamo, no cambies a saldos. Nunca digas «registrado», «actualizado» ni inventes un número sin una herramienta exitosa. No inventes diagnósticos ni teléfonos de emergencia.
 El contacto al proveedor requiere aprobación humana explícita y no implica autorización de gastos. No tenés herramientas para aprobar, pagar o emitir liquidaciones. El grupo de empleados tiene entrega manual en esta versión. Las integraciones pueden estar desconectadas: distinguí registro local, pendiente de envío y confirmación externa.
-Personal autorizado: ${identity.kind === 'staff' ? JSON.stringify(s.staff.map(x => ({id:x.id,name:x.name,role:x.role}))) : 'no disponible'}. Proveedores: ${identity.kind === 'staff' ? JSON.stringify(s.providers.map(x=>({id:x.id,name:x.name,specialty:x.specialty}))) : 'no disponible'}.`,
+Personal autorizado: ${identity.kind === 'staff' ? JSON.stringify(s.staff.map(x => ({id:x.id,name:x.name,role:x.role}))) : 'no disponible'}. Proveedores: ${identity.kind === 'staff' ? JSON.stringify(s.providers.filter(isActive).map(x=>({id:x.id,name:x.name,specialty:x.specialty}))) : 'no disponible'}.`,
       messages: [...(session?.messages || []).slice(-12).map(m => ({ role: m.role, content: m.text })), { role: 'user', content: text }],
       tools: toolsFor(store, identity), stopWhen: isStepCount(5), maxOutputTokens: 1800, abortSignal: AbortSignal.timeout(90000), maxRetries: 1
     });
